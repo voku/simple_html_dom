@@ -1,4 +1,8 @@
 [PHP Simple HTML Dom - upcoming]
+1: "HtmlDomParser" -> fix libxml2 >= 2.14 (e.g. ubuntu-26.04): remove the internal "<?xml encoding=...?>" UTF-8 hack also when libxml2 parsed it as a bogus comment, so "<!--?xml encoding="UTF-8" ?-->" no longer leaks into html(), find('comment') and node mutations
+2: "HtmlDomParser" -> keep attribute values with a literal double quote valid in html(): libxml2 >= 2.14 serializes them as "&quot;", which the entity decoding turned into broken HTML (data-json="{"key":"value"}"); they are single-quoted again as with older libxml2, and a value with both quote types keeps "&quot;" (this was broken with every libxml2 version)
+3: "HtmlDomParser" -> add the internal UTF-8 hack only for valid UTF-8 input: with libxml2 >= 2.14 it made libxml replace every non-UTF-8 byte with U+FFFD (data loss for e.g. ISO-8859-1 / windows-1252 input, which is decoded correctly again); with older libxml2 the only visible change is that invalid UTF-8 input is decoded consistently as windows-1252 / ISO-8859-1 (the old fallback mis-decoded the first invalid byte)
+4: tests: pin the HTML5 tokenizer results of libxml2 >= 2.14 for malformed tags ("<div\">" is an element named "div\"", "<a <a href>" keeps the attribute "<a", as in browsers)
 
 [PHP Simple HTML Dom v5.1.0 - 2026-10-04]
 1: add "Html5DomParser": strict HTML5 parsing on PHP >= 8.4 via "\Dom\HTMLDocument", as its own class next to "HtmlDomParser" and with the same API layout

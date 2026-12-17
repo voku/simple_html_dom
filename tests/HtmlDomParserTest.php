@@ -110,7 +110,7 @@ final class HtmlDomParserTest extends \PHPUnit\Framework\TestCase
         $domInner = HtmlDomParser::str_get_html($headerSearchTemplateHtml);
         $h1 = $domInner->findOneOrFalse('h1');
         static::assertSame(
-            '<h1 class="hd"><a href="http://www.11st.co.kr" data-ga-event-category="PC_GNB" data-ga-event-action="Âó´Ü¿µ¿ª_·Î°í" data-ga-event-label="">11¹ø°¡</a></h1>',
+            '<h1 class="hd"><a href="http://www.11st.co.kr" data-ga-event-category="PC_GNB" data-ga-event-action="»ó´Ü¿µ¿ª_·Î°í" data-ga-event-label="">11¹ø°¡</a></h1>',
             $h1->html()
         );
     }
@@ -1000,7 +1000,10 @@ HTML;
         $texts = [
             '<a href="http://foobar.de" class="  more  "  >Mehr</a><a href="http://foobar.de" class="  more  "  >Mehr</a>'                                                                                                                                                                                                                                                                              => '<a href="http://foobar.de" class="  more  " data-url-parse="done" onClick="$.get(\'/incext.php?brandcontact=1&click=1&page_id=1&brand=foobar&domain=foobar.de\');">Mehr</a><a href="http://foobar.de" class="  more  " data-url-parse="done" onClick="$.get(\'/incext.php?brandcontact=1&click=1&page_id=1&brand=foobar&domain=foobar.de\');">Mehr</a>',
             ' <p><a href="http://foobar.de" class="  more  "  >Mehr</a></p>'                                                                                                                                                                                                                                                                                                                            => ' <p><a href="http://foobar.de" class="  more  " data-url-parse="done" onClick="$.get(\'/incext.php?brandcontact=1&click=1&page_id=1&brand=foobar&domain=foobar.de\');">Mehr</a></p>',
-            '<a <a href="http://foobar.de">foo</a><div></div>'                                                                                                                                                                                                                                                                                                                                          => '<a href="http://foobar.de" data-url-parse="done" onClick="$.get(\'/incext.php?brandcontact=1&click=1&page_id=1&brand=foobar&domain=foobar.de\');">foo</a><div></div>',
+            '<a <a href="http://foobar.de">foo</a><div></div>'                                                                                                                                                                                                                                                                                                                                          => \LIBXML_VERSION >= 21400
+                // libxml2 >= 2.14 tokenizes HTML like HTML5 (and browsers): the stray "<a" becomes an attribute name
+                ? '<a <a href="http://foobar.de" data-url-parse="done" onClick="$.get(\'/incext.php?brandcontact=1&click=1&page_id=1&brand=foobar&domain=foobar.de\');">foo</a><div></div>'
+                : '<a href="http://foobar.de" data-url-parse="done" onClick="$.get(\'/incext.php?brandcontact=1&click=1&page_id=1&brand=foobar&domain=foobar.de\');">foo</a><div></div>',
             ' <p></p>'                                                                                                                                                                                                                                                                                                                                                                                  => '<p></p>',
             ' <p>'                                                                                                                                                                                                                                                                                                                                                                                      => '<p></p>',
             'p>'                                                                                                                                                                                                                                                                                                                                                                                        => 'p>',
@@ -2423,6 +2426,35 @@ HTML;
         $dom->load('<div data-json=\'{"key":"value"}\'></div>');
         $div = $dom->find('div');
         static::assertSame('<div data-json=\'{"key":"value"}\'></div>', (string) $div);
+    }
+
+    public function testNonUtf8InputIsNotReplacedWithReplacementCharacters()
+    {
+        // ISO-8859-1 / windows-1252 bytes for "Grüße", with and without a declared charset
+        $withoutCharset = HtmlDomParser::str_get_html("<p>Gr\xfc\xdfe</p>");
+        static::assertSame('Grüße', $withoutCharset->findOne('p')->text());
+
+        $withCharset = HtmlDomParser::str_get_html("<html><head><meta charset=\"iso-8859-1\"></head><body><p>Gr\xfc\xdfe</p></body></html>");
+        static::assertSame('Grüße', $withCharset->findOne('p')->text());
+    }
+
+    public function testQuotRepairOnlyAppliesToAttributesNotToText()
+    {
+        $dom = HtmlDomParser::str_get_html('<p title=\'{"a":1}\'>key="a&amp;quot;b"</p>');
+
+        static::assertSame('key="a&amp;quot;b"', $dom->findOne('p')->text());
+        static::assertSame('key="a&amp;quot;b"', $dom->text());
+        static::assertSame('<p title=\'{"a":1}\'>key="a&amp;quot;b"</p>', $dom->html());
+    }
+
+    public function testAttributeWithBothQuoteTypesStaysValidHtml()
+    {
+        $dom = HtmlDomParser::str_get_html('<p>x</p>');
+        $p = $dom->findOne('p');
+        $p->setAttribute('title', 'it\'s "quoted"');
+        $p->setAttribute('data-json', '{"a":1}');
+
+        static::assertSame('<p title="it\'s &quot;quoted&quot;" data-json=\'{"a":1}\'>x</p>', $dom->html());
     }
 
     public function testHtmlInAttribute()

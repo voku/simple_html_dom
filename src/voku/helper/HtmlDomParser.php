@@ -543,8 +543,12 @@ class HtmlDomParser extends AbstractDomParser
 
         if ($documentFound === false) {
             // UTF-8 hack: http://php.net/manual/en/domdocument.loadhtml.php#95251
+            //
+            // Only for valid UTF-8 input: libxml2 >= 2.14 decodes the input strictly as UTF-8 after this
+            // declaration and replaces every other byte with U+FFFD, while without it, it honors
+            // <meta charset> / falls back to windows-1252 like older libxml2 versions did.
             $xmlHackUsed = false;
-            if (\stripos('<?xml', $html) !== 0) {
+            if (\stripos('<?xml', $html) !== 0 && \preg_match('//u', $html) === 1) {
                 $xmlHackUsed = true;
                 $html = '<?xml encoding="' . $this->getEncoding() . '" ?>' . $html;
             }
@@ -556,7 +560,17 @@ class HtmlDomParser extends AbstractDomParser
             // remove the "xml-encoding" hack
             if ($xmlHackUsed) {
                 foreach ($this->document->childNodes as $child) {
-                    if ($child->nodeType === \XML_PI_NODE) {
+                    if (
+                        $child->nodeType === \XML_PI_NODE
+                        ||
+                        // libxml2 >= 2.14 tokenizes HTML like HTML5 and turns the injected xml
+                        // processing instruction into a bogus comment ("<!--?xml encoding=...-->")
+                        (
+                            $child->nodeType === \XML_COMMENT_NODE
+                            &&
+                            $child->nodeValue === '?xml encoding="' . $this->getEncoding() . '" ?'
+                        )
+                    ) {
                         $this->document->removeChild($child);
 
                         break;
@@ -1039,9 +1053,60 @@ class HtmlDomParser extends AbstractDomParser
             )
         );
 
+        $content = self::protectQuotInAttributeValues($content);
+
         $content = $this->decodeHtmlEntity($content, $multiDecodeNewHtmlEntity);
 
         return self::putReplacedBackToPreserveHtmlEntities($content, $putBrokenReplacedBack);
+    }
+
+    /**
+     * Keep attribute values with a literal double quote valid through "decodeHtmlEntity()".
+     *
+     * Entities from the input are already masked (see "replaceToPreserveHtmlEntities()"), so a
+     * "&quot;" in the serialized HTML was written by libxml for a literal double quote inside a
+     * double-quoted attribute value. Older libxml2 versions single-quoted such values instead;
+     * libxml2 >= 2.14 always uses double quotes plus "&quot;", which decodes into broken HTML
+     * (e.g. data-json="{"key":"value"}").
+     *
+     * @param string $content
+     *
+     * @return string
+     */
+    private static function protectQuotInAttributeValues(string $content): string
+    {
+        if (\strpos($content, '&quot;') === false) {
+            return $content;
+        }
+
+        // only inside start tags: text() / plaintext output also passes through fixHtmlOutput()
+        $result = \preg_replace_callback(
+            '/<[A-Za-z][A-Za-z0-9:-]*(?:"[^"]*"|\'[^\']*\'|[^>"\'])*>/',
+            static function (array $tagMatches): string {
+                if (\strpos($tagMatches[0], '&quot;') === false) {
+                    return $tagMatches[0];
+                }
+
+                return (string) \preg_replace_callback(
+                    '/="([^"]*&quot;[^"]*)"/',
+                    static function (array $matches): string {
+                        $value = $matches[1];
+
+                        // same output as older libxml2: single quotes, if the value has none itself
+                        if (\strpos($value, "'") === false && \stripos($value, '&#39;') === false) {
+                            return "='" . \str_replace('&quot;', '"', $value) . "'";
+                        }
+
+                        // both quote types: keep "&quot;" (restored by "putReplacedBackToPreserveHtmlEntities()")
+                        return '="' . \str_replace('&quot;', self::$domReplaceHelper['tmp'][0] . 'quot;', $value) . '"';
+                    },
+                    $tagMatches[0]
+                );
+            },
+            $content
+        );
+
+        return $result === null ? $content : $result;
     }
 
     /**
