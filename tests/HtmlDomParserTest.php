@@ -110,7 +110,7 @@ final class HtmlDomParserTest extends \PHPUnit\Framework\TestCase
         $domInner = HtmlDomParser::str_get_html($headerSearchTemplateHtml);
         $h1 = $domInner->findOneOrFalse('h1');
         static::assertSame(
-            '<h1 class="hd"><a href="http://www.11st.co.kr" data-ga-event-category="PC_GNB" data-ga-event-action="Âó´Ü¿µ¿ª_·Î°í" data-ga-event-label="">11¹ø°¡</a></h1>',
+            '<h1 class="hd"><a href="http://www.11st.co.kr" data-ga-event-category="PC_GNB" data-ga-event-action="»ó´Ü¿µ¿ª_·Î°í" data-ga-event-label="">11¹ø°¡</a></h1>',
             $h1->html()
         );
     }
@@ -2423,6 +2423,16 @@ HTML;
         $dom->load('<div data-json=\'{"key":"value"}\'></div>');
         $div = $dom->find('div');
         static::assertSame('<div data-json=\'{"key":"value"}\'></div>', (string) $div);
+    }
+
+    public function testNonUtf8InputIsNotReplacedWithReplacementCharacters()
+    {
+        // ISO-8859-1 / windows-1252 bytes for "Grüße", with and without a declared charset
+        $withoutCharset = HtmlDomParser::str_get_html("<p>Gr\xfc\xdfe</p>");
+        static::assertSame('Grüße', $withoutCharset->findOne('p')->text());
+
+        $withCharset = HtmlDomParser::str_get_html("<html><head><meta charset=\"iso-8859-1\"></head><body><p>Gr\xfc\xdfe</p></body></html>");
+        static::assertSame('Grüße', $withCharset->findOne('p')->text());
     }
 
     public function testAttributeWithBothQuoteTypesStaysValidHtml()

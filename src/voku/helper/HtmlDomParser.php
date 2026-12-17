@@ -543,8 +543,12 @@ class HtmlDomParser extends AbstractDomParser
 
         if ($documentFound === false) {
             // UTF-8 hack: http://php.net/manual/en/domdocument.loadhtml.php#95251
+            //
+            // Only for valid UTF-8 input: libxml2 >= 2.14 decodes the input strictly as UTF-8 after this
+            // declaration and replaces every other byte with U+FFFD, while without it, it honors
+            // <meta charset> / falls back to windows-1252 like older libxml2 versions did.
             $xmlHackUsed = false;
-            if (\stripos('<?xml', $html) !== 0) {
+            if (\stripos('<?xml', $html) !== 0 && \preg_match('//u', $html) === 1) {
                 $xmlHackUsed = true;
                 $html = '<?xml encoding="' . $this->getEncoding() . '" ?>' . $html;
             }

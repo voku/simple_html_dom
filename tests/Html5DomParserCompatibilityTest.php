@@ -2590,6 +2590,17 @@ HTML;
         static::assertSame('<div data-json=\'{"key":"value"}\'></div>', (string) $div);
     }
 
+    public function testNonUtf8InputIsNotReplacedWithReplacementCharacters()
+    {
+        // HTML5: the encoding comes from a byte-order mark or a <meta> charset; without one the
+        // input is decoded as UTF-8, so the ISO-8859-1 bytes become U+FFFD
+        $withoutCharset = Html5DomParser::str_get_html("<p>Gr\xfc\xdfe</p>");
+        static::assertSame("Gr\u{FFFD}\u{FFFD}e", $withoutCharset->findOne('p')->text());
+
+        $withCharset = Html5DomParser::str_get_html("<html><head><meta charset=\"iso-8859-1\"></head><body><p>Gr\xfc\xdfe</p></body></html>");
+        static::assertSame('Grüße', $withCharset->findOne('p')->text());
+    }
+
     public function testAttributeWithBothQuoteTypesStaysValidHtml()
     {
         $dom = Html5DomParser::str_get_html('<p>x</p>');
