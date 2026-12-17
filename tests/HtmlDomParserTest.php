@@ -2425,6 +2425,16 @@ HTML;
         static::assertSame('<div data-json=\'{"key":"value"}\'></div>', (string) $div);
     }
 
+    public function testAttributeWithBothQuoteTypesStaysValidHtml()
+    {
+        $dom = HtmlDomParser::str_get_html('<p>x</p>');
+        $p = $dom->findOne('p');
+        $p->setAttribute('title', 'it\'s "quoted"');
+        $p->setAttribute('data-json', '{"a":1}');
+
+        static::assertSame('<p title="it\'s &quot;quoted&quot;" data-json=\'{"a":1}\'>x</p>', $dom->html());
+    }
+
     public function testHtmlInAttribute()
     {
         $html = '<button type="button" id="rotate_crop" class="btn btn-primary" data-loading-text="<i class=\'fa fa-spinner fa-spin\'></i> Rotando..." style="">Rotar</button>';

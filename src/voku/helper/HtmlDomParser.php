@@ -1049,9 +1049,49 @@ class HtmlDomParser extends AbstractDomParser
             )
         );
 
+        $content = self::protectQuotInAttributeValues($content);
+
         $content = $this->decodeHtmlEntity($content, $multiDecodeNewHtmlEntity);
 
         return self::putReplacedBackToPreserveHtmlEntities($content, $putBrokenReplacedBack);
+    }
+
+    /**
+     * Keep attribute values with a literal double quote valid through "decodeHtmlEntity()".
+     *
+     * Entities from the input are already masked (see "replaceToPreserveHtmlEntities()"), so a
+     * "&quot;" in the serialized HTML was written by libxml for a literal double quote inside a
+     * double-quoted attribute value. Older libxml2 versions single-quoted such values instead;
+     * libxml2 >= 2.14 always uses double quotes plus "&quot;", which decodes into broken HTML
+     * (e.g. data-json="{"key":"value"}").
+     *
+     * @param string $content
+     *
+     * @return string
+     */
+    private static function protectQuotInAttributeValues(string $content): string
+    {
+        if (\strpos($content, '&quot;') === false) {
+            return $content;
+        }
+
+        $result = \preg_replace_callback(
+            '/="([^"]*&quot;[^"]*)"/',
+            static function (array $matches): string {
+                $value = $matches[1];
+
+                // same output as older libxml2: single quotes, if the value has none itself
+                if (\strpos($value, "'") === false && \stripos($value, '&#39;') === false) {
+                    return "='" . \str_replace('&quot;', '"', $value) . "'";
+                }
+
+                // both quote types: keep "&quot;" (restored by "putReplacedBackToPreserveHtmlEntities()")
+                return '="' . \str_replace('&quot;', self::$domReplaceHelper['tmp'][0] . 'quot;', $value) . '"';
+            },
+            $content
+        );
+
+        return $result === null ? $content : $result;
     }
 
     /**
