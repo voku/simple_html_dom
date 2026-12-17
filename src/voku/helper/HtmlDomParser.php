@@ -1079,18 +1079,29 @@ class HtmlDomParser extends AbstractDomParser
             return $content;
         }
 
+        // only inside start tags: text() / plaintext output also passes through fixHtmlOutput()
         $result = \preg_replace_callback(
-            '/="([^"]*&quot;[^"]*)"/',
-            static function (array $matches): string {
-                $value = $matches[1];
-
-                // same output as older libxml2: single quotes, if the value has none itself
-                if (\strpos($value, "'") === false && \stripos($value, '&#39;') === false) {
-                    return "='" . \str_replace('&quot;', '"', $value) . "'";
+            '/<[A-Za-z][A-Za-z0-9:-]*(?:"[^"]*"|\'[^\']*\'|[^>"\'])*>/',
+            static function (array $tagMatches): string {
+                if (\strpos($tagMatches[0], '&quot;') === false) {
+                    return $tagMatches[0];
                 }
 
-                // both quote types: keep "&quot;" (restored by "putReplacedBackToPreserveHtmlEntities()")
-                return '="' . \str_replace('&quot;', self::$domReplaceHelper['tmp'][0] . 'quot;', $value) . '"';
+                return (string) \preg_replace_callback(
+                    '/="([^"]*&quot;[^"]*)"/',
+                    static function (array $matches): string {
+                        $value = $matches[1];
+
+                        // same output as older libxml2: single quotes, if the value has none itself
+                        if (\strpos($value, "'") === false && \stripos($value, '&#39;') === false) {
+                            return "='" . \str_replace('&quot;', '"', $value) . "'";
+                        }
+
+                        // both quote types: keep "&quot;" (restored by "putReplacedBackToPreserveHtmlEntities()")
+                        return '="' . \str_replace('&quot;', self::$domReplaceHelper['tmp'][0] . 'quot;', $value) . '"';
+                    },
+                    $tagMatches[0]
+                );
             },
             $content
         );

@@ -2601,6 +2601,17 @@ HTML;
         static::assertSame('Grüße', $withCharset->findOne('p')->text());
     }
 
+    public function testQuotRepairOnlyAppliesToAttributesNotToText()
+    {
+        $dom = Html5DomParser::str_get_html('<p title=\'{"a":1}\'>key="a&amp;quot;b"</p>');
+
+        // HTML5: entities are resolved, so the text contains a literal "&quot;"; it is decoded like
+        // before, but its double quotes must not be turned into attribute-style single quotes
+        static::assertSame('key="a"b"', $dom->findOne('p')->text());
+        static::assertSame('key="a"b"', $dom->text());
+        static::assertSame('<p title=\'{"a":1}\'>key="a&quot;b"</p>', $dom->html());
+    }
+
     public function testAttributeWithBothQuoteTypesStaysValidHtml()
     {
         $dom = Html5DomParser::str_get_html('<p>x</p>');

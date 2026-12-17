@@ -2438,6 +2438,15 @@ HTML;
         static::assertSame('Grüße', $withCharset->findOne('p')->text());
     }
 
+    public function testQuotRepairOnlyAppliesToAttributesNotToText()
+    {
+        $dom = HtmlDomParser::str_get_html('<p title=\'{"a":1}\'>key="a&amp;quot;b"</p>');
+
+        static::assertSame('key="a&amp;quot;b"', $dom->findOne('p')->text());
+        static::assertSame('key="a&amp;quot;b"', $dom->text());
+        static::assertSame('<p title=\'{"a":1}\'>key="a&amp;quot;b"</p>', $dom->html());
+    }
+
     public function testAttributeWithBothQuoteTypesStaysValidHtml()
     {
         $dom = HtmlDomParser::str_get_html('<p>x</p>');
