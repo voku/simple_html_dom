@@ -342,23 +342,34 @@ final class HTML5DOMDocumentTest extends PHPUnit\Framework\TestCase
             . '</body></html>'
         );
 
-        static::assertSame($dom->findMulti('span, div')->length, 7); // 4 spans + 3 divs
-        static::assertSame($dom->findMulti('span, [id="id,1"]')->length, 5); // 4 spans + 1 div
-        static::assertSame($dom->findMulti('div, [id="id,1"]')->length, 3); // 3 divs
+        // libxml2 >= 2.14 tokenizes HTML like HTML5 (and browsers): the malformed '<div">' becomes an
+        // element named 'div"', so only 2 of the 3 "divs" are <div> elements there.
+        $html5Tokenizer = \LIBXML_VERSION >= 21400;
+        $divCount = $html5Tokenizer ? 2 : 3;
 
-        static::assertSame($dom->findMulti('body div')->length, 3);
+        static::assertSame($dom->findMulti('span, div')->length, 4 + $divCount); // 4 spans + divs
+        static::assertSame($dom->findMulti('span, [id="id,1"]')->length, 5); // 4 spans + 1 div
+        static::assertSame($dom->findMulti('div, [id="id,1"]')->length, $divCount); // divs
+
+        static::assertSame($dom->findMulti('body div')->length, $divCount);
         static::assertSame($dom->findMulti('body a')->length, 2);
 
         static::assertSame($dom->findMulti('body > a')->length, 1);
         static::assertSame($dom->findOne('body > a')->innerHTML, 'text6');
-        static::assertSame($dom->findMulti('div > a')->length, 1);
-        static::assertSame($dom->findOne('div > a')->innerHTML, 'text7');
+        if ($html5Tokenizer) {
+            static::assertSame($dom->findMulti('div > a')->length, 0);
+            static::assertSame($dom->findMulti('body a')[1]->parentNode()->tag, 'div"');
+            static::assertSame($dom->findMulti('body a')[1]->innerHTML, 'text7');
+        } else {
+            static::assertSame($dom->findMulti('div > a')->length, 1);
+            static::assertSame($dom->findOne('div > a')->innerHTML, 'text7');
+        }
 
         static::assertSame($dom->findMulti('span + span')->length, 2);
         static::assertSame($dom->findMulti('span + span')[0]->innerHTML, 'text2');
         static::assertSame($dom->findMulti('span + span')[1]->innerHTML, 'text3');
 
-        static::assertSame($dom->findMulti('span ~ div')->length, 3);
+        static::assertSame($dom->findMulti('span ~ div')->length, $divCount);
     }
 
     /**
