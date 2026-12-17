@@ -1,4 +1,5 @@
 [PHP Simple HTML Dom - upcoming]
+1: "HtmlDomParser" -> fix libxml2 >= 2.14 (e.g. ubuntu-26.04): remove the internal "<?xml encoding=...?>" UTF-8 hack also when libxml2 parsed it as a bogus comment, so "<!--?xml encoding="UTF-8" ?-->" no longer leaks into html(), find('comment') and node mutations
 
 [PHP Simple HTML Dom v5.1.0 - 2026-10-04]
 1: add "Html5DomParser": strict HTML5 parsing on PHP >= 8.4 via "\Dom\HTMLDocument", as its own class next to "HtmlDomParser" and with the same API layout

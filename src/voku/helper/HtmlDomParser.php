@@ -556,7 +556,17 @@ class HtmlDomParser extends AbstractDomParser
             // remove the "xml-encoding" hack
             if ($xmlHackUsed) {
                 foreach ($this->document->childNodes as $child) {
-                    if ($child->nodeType === \XML_PI_NODE) {
+                    if (
+                        $child->nodeType === \XML_PI_NODE
+                        ||
+                        // libxml2 >= 2.14 tokenizes HTML like HTML5 and turns the injected xml
+                        // processing instruction into a bogus comment ("<!--?xml encoding=...-->")
+                        (
+                            $child->nodeType === \XML_COMMENT_NODE
+                            &&
+                            $child->nodeValue === '?xml encoding="' . $this->getEncoding() . '" ?'
+                        )
+                    ) {
                         $this->document->removeChild($child);
 
                         break;
