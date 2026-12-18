@@ -3,5 +3,17 @@
   "extends": [
     "config:recommended"
   ],
-  "forkProcessing": "enabled"
+  "forkProcessing": "enabled",
+  "packageRules": [
+    {
+      "description": "No PHPUnit major upgrades: they add no value here and would force separate configs for old PHP versions",
+      "matchPackageNames": [
+        "phpunit/phpunit"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    }
+  ]
 }
