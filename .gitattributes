@@ -12,3 +12,11 @@
 /phpcs.php_cs export-ignore
 /phpstan.neon export-ignore
 /phpunit.xml export-ignore
+/.agent-loop export-ignore
+/bin export-ignore
+/build export-ignore
+/docs export-ignore
+/.github export-ignore
+/tools export-ignore
+/infection.json5 export-ignore
+/renovate.json export-ignore

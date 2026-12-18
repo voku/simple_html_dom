@@ -1,5 +1,8 @@
 [PHP Simple HTML Dom - upcoming]
 
+[PHP Simple HTML Dom v5.1.2 - 2026-12-18]
+1: fix: the Composer dist archive no longer ships the "bin/agent-loop" dev wrapper and other dev-only files (".agent-loop", "build", "docs", ".github", "tools", "infection.json5", "renovate.json")
+
 [PHP Simple HTML Dom v5.1.1 - 2026-12-17]
 1: "HtmlDomParser" -> fix libxml2 >= 2.14 (e.g. ubuntu-26.04): remove the internal "<?xml encoding=...?>" UTF-8 hack also when libxml2 parsed it as a bogus comment, so "<!--?xml encoding="UTF-8" ?-->" no longer leaks into html(), find('comment') and node mutations
 2: "HtmlDomParser" -> keep attribute values with a literal double quote valid in html(): libxml2 >= 2.14 serializes them as "&quot;", which the entity decoding turned into broken HTML (data-json="{"key":"value"}"); they are single-quoted again as with older libxml2, and a value with both quote types keeps "&quot;" (this was broken with every libxml2 version)
