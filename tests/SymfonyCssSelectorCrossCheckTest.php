@@ -48,7 +48,7 @@ final class SymfonyCssSelectorCrossCheckTest extends \PHPUnit\Framework\TestCase
         $reference = self::loadReference('ids.html');
         $checked = 0;
 
-        foreach ((require self::FIXTURES . 'selectors.php')['ids'] as [$selector, $expectedIds]) {
+        foreach (self::selectors()['ids'] as [$selector, $expectedIds]) {
             \sort($expectedIds);
             $referenceElements = self::findInReference($reference, $selector);
             if ($referenceElements === null || self::ids($referenceElements) !== $expectedIds) {
@@ -75,7 +75,7 @@ final class SymfonyCssSelectorCrossCheckTest extends \PHPUnit\Framework\TestCase
         $reference = self::loadReference('shakespear.html');
         $checked = 0;
 
-        foreach ((require self::FIXTURES . 'selectors.php')['counts'] as [$selector, $expectedCount]) {
+        foreach (self::selectors()['counts'] as [$selector, $expectedCount]) {
             $referenceElements = self::findInReference($reference, $selector);
             if ($referenceElements === null || \count($referenceElements) !== $expectedCount) {
                 continue; // the installed version of symfony/css-selector does not support it
@@ -103,6 +103,20 @@ final class SymfonyCssSelectorCrossCheckTest extends \PHPUnit\Framework\TestCase
         \sort($ids);
 
         return $ids;
+    }
+
+    /**
+     * @return array{ids: array<int, array{0: string, 1: string[]}>, counts: array<int, array{0: string, 1: int}>}
+     */
+    private static function selectors(): array
+    {
+        static $selectors = null;
+
+        if ($selectors === null) {
+            $selectors = require_once self::FIXTURES . 'selectors.php';
+        }
+
+        return $selectors;
     }
 
     private static function loadReference(string $file): \DOMXPath
