@@ -1,4 +1,13 @@
 [PHP Simple HTML Dom - upcoming]
+1: SECURITY: "Html5DomParser" -> html() / innerHtml() no longer turn escaped text into markup: "&lt;script&gt;" came back as a live "<script>" (also via "&#60;", "&amp;lt;", "&#37;3C" and "<svg><style>&lt;img ...&gt;"); "<" and "&" stay escaped where they would otherwise start a tag or an entity, "a & b" and "&copy;" are still written as characters
+2: "Html5DomParser" -> entities are resolved only once: text() of "&amp;lt;" is "&lt;" instead of "<", and scripts / styles / comments, which have no entities, are no longer decoded
+3: "Html5DomParser" -> no longer throws for valid HTML that XML cannot represent: "--" in comments, control characters (e.g. form feed), invalid characters in tag names, malformed doctypes and more than 256 nested elements; the content is kept, only a malformed doctype is dropped
+4: "Html5DomParser" -> keep "&#13;" and do not add a "xmlns:xlink" declaration to inline SVG
+5: "HtmlDomParser" / "Html5DomParser" -> fix data loss: "<!DOCTYPE" in a script, comment, attribute value or textarea removed everything before it, and text before a real doctype was removed everywhere in the document ("x<!DOCTYPE html>..." removed every "x")
+6: "HtmlDomParser" / "Html5DomParser" -> "<html>", "<head>", "<body>" and their end tags are no longer moved, removed or detected inside of scripts, comments and attribute values
+7: "HtmlDomParser" / "Html5DomParser" -> "<%", "<@", "<+", "<|" and "<&" in text are text again, instead of an element with a generated end tag ("<% ... %>" templates)
+8: getAllAttributes() -> use the full name of namespaced attributes ("xlink:href", "xml:lang"), they were reported as "href" / "lang" and replaced an attribute with that name
+9: tests: cross-check with the HTML parsing tests of web-platform-tests and the selector tests of symfony/css-selector, see "tests/fixtures/third-party/README.md"
 
 [PHP Simple HTML Dom v5.1.2 - 2026-12-18]
 1: fix: the Composer dist archive no longer ships the "bin/agent-loop" dev wrapper and other dev-only files (".agent-loop", "build", "docs", ".github", "tools", "infection.json5", "renovate.json")

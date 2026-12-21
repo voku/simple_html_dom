@@ -105,7 +105,7 @@ class SimpleHtmlDom extends AbstractSimpleHtmlDom implements \IteratorAggregate,
         ) {
             $attributes = [];
             foreach ($node->attributes ?? [] as $attr) {
-                $name = $this->mapDomAttributeNameToPublic($attr->name);
+                $name = $this->mapDomAttributeNameToPublic($attr->nodeName);
                 $attributes[$name] = HtmlDomParser::putReplacedBackToPreserveHtmlEntities($attr->value);
             }
 
@@ -569,7 +569,7 @@ class SimpleHtmlDom extends AbstractSimpleHtmlDom implements \IteratorAggregate,
             return HtmlDomParser::putReplacedBackToPreserveHtmlEntities($node->nodeValue ?? '');
         }
 
-        return $this->getHtmlDomParser()->fixHtmlOutput($node->textContent);
+        return $this->getHtmlDomParser()->fixTextOutput($node->textContent);
     }
 
     /**
@@ -836,6 +836,16 @@ class SimpleHtmlDom extends AbstractSimpleHtmlDom implements \IteratorAggregate,
     public function getHtmlDomParser(): HtmlDomParser
     {
         return new HtmlDomParser($this);
+    }
+
+    /**
+     * @return HtmlDomParser|null <p>The parser this node was found with.</p>
+     *
+     * @internal
+     */
+    public function getQueryHtmlDomParser(): ?HtmlDomParser
+    {
+        return $this->queryHtmlDomParser;
     }
 
     /**

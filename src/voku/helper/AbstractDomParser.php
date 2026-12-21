@@ -57,6 +57,14 @@ abstract class AbstractDomParser implements DomParserInterface
     ];
 
     /**
+     * Placeholder for a "<" that is followed by a replaced character, see
+     * "protectLessThanBeforePlaceholder()".
+     *
+     * @var string
+     */
+    private static $domLessThanHelper = 'SHDOM_LESS_THAN';
+
+    /**
      * @var callable|null
      *
      * @phpstan-var null|callable(array{0: \voku\helper\XmlDomParser|\voku\helper\HtmlDomParser}): void
@@ -554,11 +562,13 @@ abstract class AbstractDomParser implements DomParserInterface
         if ($DOM_REPLACE__HELPER_CACHE === null) {
             $DOM_REPLACE__HELPER_CACHE['tmp'] = \array_merge(
                 self::$domLinkReplaceHelper['tmp'],
-                self::$domReplaceHelper['tmp']
+                self::$domReplaceHelper['tmp'],
+                [self::$domLessThanHelper]
             );
             $DOM_REPLACE__HELPER_CACHE['orig'] = \array_merge(
                 self::$domLinkReplaceHelper['orig'],
-                self::$domReplaceHelper['orig']
+                self::$domReplaceHelper['orig'],
+                ['<']
             );
 
             $DOM_REPLACE__HELPER_CACHE['tmp']['html_wrapper__start'] = '<' . self::$domHtmlWrapperHelper . '>';
@@ -636,6 +646,19 @@ abstract class AbstractDomParser implements DomParserInterface
             $replace = self::$domReplaceHelper['tmp'];
         }
 
-        return \str_replace($search, $replace, $html);
+        return self::protectLessThanBeforePlaceholder(\str_replace($search, $replace, $html));
+    }
+
+    /**
+     * A "<" followed by e.g. "%" or "&" is text, but the placeholders start with a letter, so
+     * "a <% b" would become a tag.
+     *
+     * @param string $html
+     *
+     * @return string
+     */
+    protected static function protectLessThanBeforePlaceholder(string $html): string
+    {
+        return \str_replace('<SHDOM_', self::$domLessThanHelper . 'SHDOM_', $html);
     }
 }

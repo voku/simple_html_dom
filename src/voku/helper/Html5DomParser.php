@@ -25,7 +25,8 @@ namespace voku\helper;
  *   recovery from misnested formatting tags, elements moved out of "head" when they may not
  *   be there, tag names in lower case;
  * - it resolves HTML entities to their characters, so "&nbsp;" and "&amp;" come back as
- *   characters instead of staying entities;
+ *   characters instead of staying entities; in "html()", "<" and "&" stay escaped where they
+ *   would otherwise become markup;
  * - it detects the encoding from a byte-order mark or a "meta" charset, like a browser;
  * - it always builds a complete document, so "getDocument()->documentElement" is "<html>"
  *   even for a fragment - "html()" and "innerHtml()" still return the fragment;
@@ -44,7 +45,10 @@ namespace voku\helper;
  * cannot represent directly are carried through that bridge under collision-safe internal
  * names and restored by the public HTML wrapper / serialization APIs. The raw legacy
  * "\DOMDocument" necessarily retains the internal names because it cannot represent the
- * original HTML-only names itself. Call "isHtml5ParserSupported()" before selecting this class
+ * original HTML-only names itself. The same goes for element names ('<div">' is the element
+ * "divU000022" in the legacy DOM, the name the HTML specification defines for that case). Other
+ * content XML does not allow (control characters, "--" in comments) is carried over unchanged;
+ * only a malformed doctype is dropped. Call "isHtml5ParserSupported()" before selecting this class
  * when an application supports older runtimes, and choose "HtmlDomParser" explicitly when
  * legacy semantics are the desired fallback.
  *
@@ -90,6 +94,11 @@ class Html5DomParser extends HtmlDomParser
     protected $isDOMDocumentCreatedWithHtml5Parser = false;
 
     /**
+     * @var bool
+     */
+    protected $entitiesResolvedByParser = true;
+
+    /**
      * Prefix for XML-safe placeholder attributes used by the legacy DOM bridge.
      *
      * @var string
@@ -108,6 +117,12 @@ class Html5DomParser extends HtmlDomParser
      */
     private $invalidAttributeNameDomToPublic = [];
 
+    /**
+     * Element names that XML cannot represent, by the coerced name used in the legacy DOM.
+     *
+     * @var array<string, string>
+     */
+    private $invalidElementNameDomToPublic = [];
 
     /**
      * Protect only input that the shared output cleanup would otherwise change or that the
@@ -135,7 +150,7 @@ class Html5DomParser extends HtmlDomParser
             $replace[] = self::$domReplaceHelper['tmp'][$index];
         }
 
-        return \str_replace($search, $replace, $html);
+        return self::protectLessThanBeforePlaceholder(\str_replace($search, $replace, $html));
     }
 
     /**
@@ -196,7 +211,7 @@ class Html5DomParser extends HtmlDomParser
     }
 
     /**
-     * Restore HTML-only attribute names after the legacy DOM serializer emitted their
+     * Restore HTML-only attribute and element names after the legacy DOM serializer emitted their
      * XML-safe placeholders.
      *
      * @param string $content
@@ -220,10 +235,30 @@ class Html5DomParser extends HtmlDomParser
      */
     public function restorePublicAttributeNamesInHtml(string $html): string
     {
-        if ($this->invalidAttributeNameDomToPublic === []) {
-            return $html;
+        if ($this->invalidAttributeNameDomToPublic !== []) {
+            $html = $this->restoreInvalidAttributeNamesInHtml($html);
         }
 
+        foreach ($this->invalidElementNameDomToPublic as $helper => $publicName) {
+            $html = (string) \preg_replace_callback(
+                '~(?<=<|</)' . \preg_quote($helper, '~') . '(?=[\s/>])~',
+                static function () use ($publicName): string {
+                    return $publicName;
+                },
+                $html
+            );
+        }
+
+        return $html;
+    }
+
+    /**
+     * @param string $html
+     *
+     * @return string
+     */
+    private function restoreInvalidAttributeNamesInHtml(string $html): string
+    {
         $restored = \preg_replace_callback(
             '/<[A-Za-z][A-Za-z0-9:-]*(?:"[^"]*"|\'[^\']*\'|[^>"\'])*>/s',
             function (array $matches): string {
@@ -288,9 +323,10 @@ class Html5DomParser extends HtmlDomParser
             return null;
         }
 
-        [$xml, $xmlnsHelper] = $this->serializeHtml5Fragment($contextNode, $html);
+        $token = self::createBridgeToken($html);
+        [$xml, $xmlnsHelper] = $this->serializeHtml5Fragment($contextNode, $html, $token);
 
-        return $this->bridgeHtml5Fragment($xml, $xmlnsHelper, $targetDocument);
+        return $this->bridgeHtml5Fragment($xml, $xmlnsHelper, $token, $targetDocument);
     }
 
     /**
@@ -311,10 +347,11 @@ class Html5DomParser extends HtmlDomParser
      *
      * @param \DOMElement $contextNode
      * @param string      $html
+     * @param string      $token
      *
      * @return array{0: string, 1: string|null}
      */
-    private function serializeHtml5Fragment(\DOMElement $contextNode, string $html): array
+    private function serializeHtml5Fragment(\DOMElement $contextNode, string $html, string $token): array
     {
         /** @phpstan-ignore class.notFound (PHP >= 8.4 only, guarded by isHtml5ParserSupported()) */
         $html5Document = \Dom\HTMLDocument::createEmpty($this->getEncoding());
@@ -330,7 +367,13 @@ class Html5DomParser extends HtmlDomParser
             ? $this->parkXmlnsAttributes($html5Document)
             : null;
 
-        $this->parkXmlInvalidAttributeNames($html5Document);
+        if (\stripos($html, 'xlink:') !== false) {
+            $this->removeXlinkNamespace($html5Document);
+        }
+
+        $this->protectForeignRawText($html5Document, $html);
+
+        $this->parkXmlInvalidContent($html5Document, $token);
 
         $xml = '';
         foreach ($context->childNodes as $childNode) {
@@ -355,6 +398,7 @@ class Html5DomParser extends HtmlDomParser
      *
      * @param string       $xml
      * @param string|null  $xmlnsHelper
+     * @param string       $token
      * @param \DOMDocument $targetDocument
      *
      * @return \DOMDocumentFragment
@@ -362,31 +406,22 @@ class Html5DomParser extends HtmlDomParser
     private function bridgeHtml5Fragment(
         string $xml,
         ?string $xmlnsHelper,
+        string $token,
         \DOMDocument $targetDocument
     ): \DOMDocumentFragment {
-        $bridgeDocument = new \DOMDocument('1.0', $this->getEncoding());
-        $bridgeDocument->preserveWhiteSpace = true;
-        $bridgeDocument->formatOutput = false;
-
-        $internalErrors = \libxml_use_internal_errors(true);
-        \libxml_clear_errors();
-
-        $loaded = $bridgeDocument->loadXML(
+        $detail = '';
+        $bridgeDocument = $this->loadBridgeXml(
             '<simplevokuhtmlfragment>' . $xml . '</simplevokuhtmlfragment>',
-            \LIBXML_NONET
+            $detail
         );
-        $lastError = \libxml_get_last_error();
 
-        \libxml_clear_errors();
-        \libxml_use_internal_errors($internalErrors);
-
-        if ($loaded === false) {
-            $detail = $lastError instanceof \LibXMLError ? ' ' . \trim($lastError->message) : '';
-
+        if ($bridgeDocument === null) {
             throw new \RuntimeException(
                 'Html5DomParser could not bridge the normalized HTML5 fragment into DOMDocument.' . $detail
             );
         }
+
+        self::restoreXmlInvalidCharacters($bridgeDocument, $token);
 
         if ($xmlnsHelper !== null) {
             $this->restoreXmlnsAttributes($bridgeDocument, $xmlnsHelper);
@@ -427,6 +462,7 @@ class Html5DomParser extends HtmlDomParser
         $this->isDOMDocumentCreatedWithHtml5Parser = false;
         $this->invalidAttributeNamePublicToDom = [];
         $this->invalidAttributeNameDomToPublic = [];
+        $this->invalidElementNameDomToPublic = [];
 
         if (!static::isHtml5ParserSupported()) {
             throw new \RuntimeException(
@@ -527,49 +563,38 @@ class Html5DomParser extends HtmlDomParser
             ? $this->parkXmlnsAttributes($html5Document)
             : null;
 
+        if (\stripos($html, 'xlink:') !== false) {
+            $this->removeXlinkNamespace($html5Document);
+        }
+
+        $this->protectForeignRawText($html5Document, $html);
+
         $xml = $html5Document->saveXml();
 
         if ($xml === false || $xml === '') {
             throw new \RuntimeException('Html5DomParser could not serialize the normalized HTML5 document for the DOMDocument bridge.');
         }
 
-        $document = new \DOMDocument('1.0', $this->getEncoding());
-        $document->preserveWhiteSpace = true;
-        $document->formatOutput = false;
+        $detail = '';
+        $document = self::hasCarriageReturnReference($html) ? null : $this->loadBridgeXml($xml, $detail);
 
-        $internalErrors = \libxml_use_internal_errors(true);
-        \libxml_clear_errors();
+        if ($document === null) {
+            $token = self::createBridgeToken($html . $xml);
+            $this->parkXmlInvalidContent($html5Document, $token);
 
-        $loaded = $document->loadXML($xml, \LIBXML_NONET);
-        $lastError = \libxml_get_last_error();
+            $xml = $this->serializeWithoutInvalidDoctype($html5Document);
 
-        \libxml_clear_errors();
-        \libxml_use_internal_errors($internalErrors);
-
-        if ($loaded === false && $this->parkXmlInvalidAttributeNames($html5Document)) {
-            $xml = $html5Document->saveXml();
-
-            if ($xml === false || $xml === '') {
-                throw new \RuntimeException('Html5DomParser could not serialize the normalized HTML5 document after parking XML-invalid attribute names.');
+            if ($xml === '') {
+                throw new \RuntimeException('Html5DomParser could not serialize the normalized HTML5 document after parking XML-invalid content.');
             }
 
-            $document = new \DOMDocument('1.0', $this->getEncoding());
-            $document->preserveWhiteSpace = true;
-            $document->formatOutput = false;
-
-            $internalErrors = \libxml_use_internal_errors(true);
-            \libxml_clear_errors();
-
-            $loaded = $document->loadXML($xml, \LIBXML_NONET);
-            $lastError = \libxml_get_last_error();
-
-            \libxml_clear_errors();
-            \libxml_use_internal_errors($internalErrors);
+            $document = $this->loadBridgeXml($xml, $detail);
+            if ($document !== null) {
+                self::restoreXmlInvalidCharacters($document, $token);
+            }
         }
 
-        if ($loaded === false) {
-            $detail = $lastError instanceof \LibXMLError ? ' ' . \trim($lastError->message) : '';
-
+        if ($document === null) {
             throw new \RuntimeException('Html5DomParser could not bridge the normalized HTML5 document into DOMDocument.' . $detail);
         }
 
@@ -583,21 +608,294 @@ class Html5DomParser extends HtmlDomParser
     }
 
     /**
+     * Load the XML transport into a legacy "\DOMDocument".
+     *
+     * "LIBXML_PARSEHUGE" lifts libxml's nesting and text-size limits. They protect against
+     * hostile XML (entity expansion), but this XML was just generated by the HTML5 parser,
+     * which has no such limits and declares no entities.
+     *
+     * @param string $xml
+     * @param string $detail <p>Filled with the parser message when loading fails.</p>
+     *
+     * @return \DOMDocument|null
+     */
+    private function loadBridgeXml(string $xml, string &$detail)
+    {
+        $document = new \DOMDocument('1.0', $this->getEncoding());
+        $document->preserveWhiteSpace = true;
+        $document->formatOutput = false;
+
+        $internalErrors = \libxml_use_internal_errors(true);
+        \libxml_clear_errors();
+
+        $loaded = $document->loadXML($xml, \LIBXML_NONET | \LIBXML_PARSEHUGE);
+        $lastError = \libxml_get_last_error();
+
+        \libxml_clear_errors();
+        \libxml_use_internal_errors($internalErrors);
+
+        if ($loaded === false) {
+            $detail = $lastError instanceof \LibXMLError ? ' ' . \trim($lastError->message) : '';
+
+            return null;
+        }
+
+        return $document;
+    }
+
+    /**
+     * An XML parser reads a raw carriage return as a line feed. The HTML5 parser already
+     * normalized the ones in the source, so only a character reference can still create one.
+     *
+     * @param string $html
+     *
+     * @return bool
+     */
+    private static function hasCarriageReturnReference(string $html): bool
+    {
+        return \strpos($html, '&#') !== false
+               &&
+               \preg_match('/&#(?:0*13(?![0-9])|x0*d(?![0-9a-f]))/i', $html) === 1;
+    }
+
+    /**
+     * Create a marker for parked characters that does not occur in the content itself.
+     *
+     * @param string $content
+     *
+     * @return string
+     */
+    private static function createBridgeToken(string $content): string
+    {
+        $token = 'simplevokuchar';
+        $suffix = 0;
+        while (\strpos($content, $token) !== false) {
+            $token = 'simplevokuchar' . ++$suffix . 'x';
+        }
+
+        return $token;
+    }
+
+    /**
+     * Rewrite everything HTML5 allows but XML 1.0 cannot represent, so that the document can
+     * cross the legacy bridge: attribute names, element names, control characters and comments
+     * with a double hyphen.
+     *
+     * For whole documents this only runs after the first bridge attempt failed, so ordinary
+     * documents pay no additional traversal cost.
+     *
+     * @param object $html5Document <p>A "\Dom\HTMLDocument" of PHP >= 8.4.</p>
+     * @param string $token         <p>The marker of parked characters.</p>
+     *
+     * @return void
+     */
+    private function parkXmlInvalidContent($html5Document, string $token)
+    {
+        $this->parkXmlInvalidAttributeNames($html5Document);
+
+        /** @phpstan-ignore class.notFound, argument.type (PHP >= 8.4 only, guarded by isHtml5ParserSupported()) */
+        $xPath = new \Dom\XPath($html5Document);
+
+        // The coerced name is the one the HTML specification defines for this case ("coercing
+        // an HTML DOM into an infoset"). HTML element names are lower-cased by the parser, so
+        // the upper-case "U" cannot collide with a name from the source.
+        /** @phpstan-ignore class.notFound (\Dom\XPath of PHP >= 8.4) */
+        foreach (\iterator_to_array($xPath->query('//*')) as $element) {
+            /** @phpstan-ignore property.notFound (\Dom\Element of PHP >= 8.4) */
+            $name = $element->localName;
+            if (self::isXmlAttributeNameTransportSafe($name)) {
+                continue;
+            }
+
+            $helper = (string) \preg_replace_callback(
+                '/[^A-Za-z0-9_.-]/u',
+                static function (array $matches): string {
+                    return 'U' . \str_pad(\strtoupper(\bin2hex($matches[0])), 6, '0', \STR_PAD_LEFT);
+                },
+                $name
+            );
+            $this->invalidElementNameDomToPublic[$helper] = $name;
+
+            /** @phpstan-ignore method.notFound, property.notFound (\Dom\Element of PHP >= 8.4) */
+            $element->rename($element->namespaceURI, $helper);
+        }
+
+        $park = static function (array $matches) use ($token): string {
+            return $token . \bin2hex($matches[0]) . ';';
+        };
+
+        /** @phpstan-ignore class.notFound (\Dom\XPath of PHP >= 8.4) */
+        foreach ($xPath->query('//text() | //comment() | //@*') as $node) {
+            /** @phpstan-ignore property.notFound (\Dom\Node of PHP >= 8.4) */
+            $value = (string) $node->nodeValue;
+            $pattern = '/[\x{1}-\x{8}\x{B}-\x{1F}\x{FFFE}\x{FFFF}]/u';
+
+            if (
+                /** @phpstan-ignore property.notFound (\Dom\Node of PHP >= 8.4) */
+                $node->nodeType === \XML_COMMENT_NODE
+                &&
+                (\strpos($value, '--') !== false || \substr($value, -1) === '-')
+            ) {
+                $pattern = '/[\x{1}-\x{8}\x{B}-\x{1F}\x{FFFE}\x{FFFF}-]/u';
+            }
+
+            $parked = (string) \preg_replace_callback($pattern, $park, $value);
+            if ($parked !== $value) {
+                /** @phpstan-ignore property.notFound (\Dom\Node of PHP >= 8.4) */
+                $node->nodeValue = $parked;
+            }
+        }
+    }
+
+    /**
+     * Serialize a document without a doctype that XML refuses, such as "<!DOCTYPE>". It has no
+     * influence on the already built tree, so dropping it beats refusing the document.
+     *
+     * @param object $html5Document <p>A "\Dom\HTMLDocument" of PHP >= 8.4.</p>
+     *
+     * @return string
+     */
+    private function serializeWithoutInvalidDoctype($html5Document): string
+    {
+        /** @phpstan-ignore method.notFound (\Dom\HTMLDocument of PHP >= 8.4) */
+        $xml = (string) $html5Document->saveXml();
+        /** @phpstan-ignore property.notFound (\Dom\HTMLDocument of PHP >= 8.4) */
+        $doctype = $html5Document->doctype;
+        if ($doctype === null) {
+            return $xml;
+        }
+
+        /** @phpstan-ignore method.notFound (\Dom\HTMLDocument of PHP >= 8.4) */
+        $doctypeXml = (string) $html5Document->saveXml($doctype);
+        $detail = '';
+        if ($doctypeXml === '' || $this->loadBridgeXml($doctypeXml . '<x/>', $detail) !== null) {
+            return $xml;
+        }
+
+        $position = \strpos($xml, $doctypeXml);
+
+        return $position === false ? $xml : \substr_replace($xml, '', $position, \strlen($doctypeXml));
+    }
+
+    /**
+     * Restore the characters that parkXmlInvalidContent() replaced. The legacy DOM can hold
+     * them, it is only the XML syntax that cannot.
+     *
+     * @param \DOMDocument $document
+     * @param string       $token
+     *
+     * @return void
+     */
+    private static function restoreXmlInvalidCharacters(\DOMDocument $document, string $token)
+    {
+        // The value of an attribute is held by text nodes, and those are not on the XPath
+        // text() axis. Writing them directly also avoids the entity decoding of "\DOMAttr".
+        $nodes = (new \DOMXPath($document))->query(
+            \sprintf('//text()[contains(., "%1$s")] | //comment()[contains(., "%1$s")] | //@*[contains(., "%1$s")]', $token)
+        );
+        if ($nodes === false) {
+            return;
+        }
+
+        foreach ($nodes as $node) {
+            foreach ($node instanceof \DOMAttr ? \iterator_to_array($node->childNodes) : [$node] as $dataNode) {
+                if (!$dataNode instanceof \DOMCharacterData) {
+                    continue;
+                }
+
+                $dataNode->data = (string) \preg_replace_callback(
+                    '/' . $token . '((?:[0-9a-f]{2})+);/',
+                    static function (array $matches): string {
+                        return (string) \hex2bin($matches[1]);
+                    },
+                    $dataNode->data
+                );
+            }
+        }
+    }
+
+    /**
+     * Keep the text of "<script>" / "<style>" inside of SVG / MathML escaped.
+     *
+     * There, these elements are ordinary elements with entities, but the legacy serializer
+     * knows them by name only and would write their text without escaping. That turns the text
+     * "&lt;img onerror=...&gt;" into an element.
+     *
+     * @param object $html5Document <p>A "\Dom\HTMLDocument" of PHP >= 8.4.</p>
+     * @param string $html
+     *
+     * @return void
+     */
+    private function protectForeignRawText($html5Document, string $html)
+    {
+        if (
+            \preg_match('~<(?:svg|math)\b~i', $html) !== 1
+            ||
+            \preg_match('~<(?:' . \implode('|', self::RAW_TEXT_ELEMENTS) . ')\b~i', $html) !== 1
+        ) {
+            return;
+        }
+
+        $local = static function (string ...$names): string {
+            return '(local-name() = "' . \implode('" or local-name() = "', $names) . '")';
+        };
+
+        // the closest ancestor that switches between HTML and foreign content decides
+        $query = '//*[' . $local(...self::RAW_TEXT_ELEMENTS) . ']'
+            . '[ancestor::*['
+            . $local('svg', 'math', 'foreignObject', 'desc', 'title', 'mi', 'mo', 'mn', 'ms', 'mtext')
+            . ' or (local-name() = "annotation-xml" and @encoding)'
+            . '][1][' . $local('svg', 'math') . ']]/text()';
+
+        /** @phpstan-ignore class.notFound, argument.type (PHP >= 8.4 only, guarded by isHtml5ParserSupported()) */
+        $xPath = new \Dom\XPath($html5Document);
+        $ampersand = self::$domReplaceHelper['tmp'][0];
+
+        /** @phpstan-ignore class.notFound (\Dom\XPath of PHP >= 8.4) */
+        foreach ($xPath->query($query) as $text) {
+            /** @phpstan-ignore property.notFound, property.notFound (\Dom\Text of PHP >= 8.4) */
+            $text->data = \str_replace(['&', '<'], [$ampersand . 'amp;', $ampersand . 'lt;'], $text->data);
+        }
+    }
+
+    /**
+     * Turn the namespaced "xlink:*" attributes of inline SVG / MathML into plain attributes.
+     *
+     * The XML serializer would otherwise add an "xmlns:xlink" declaration that is not part of
+     * the source, and the legacy DOM would report the attribute as "href".
+     *
+     * @param object $html5Document <p>A "\Dom\HTMLDocument" of PHP >= 8.4.</p>
+     *
+     * @return void
+     */
+    private function removeXlinkNamespace($html5Document)
+    {
+        /** @phpstan-ignore class.notFound, argument.type (PHP >= 8.4 only, guarded by isHtml5ParserSupported()) */
+        $xPath = new \Dom\XPath($html5Document);
+
+        /** @phpstan-ignore class.notFound (\Dom\XPath of PHP >= 8.4) */
+        foreach (\iterator_to_array($xPath->query('//@*[namespace-uri() = "http://www.w3.org/1999/xlink"]')) as $attribute) {
+            /** @phpstan-ignore property.notFound (\Dom\Attr of PHP >= 8.4) */
+            [$element, $name, $value] = [$attribute->ownerElement, $attribute->name, $attribute->value];
+            $element->removeAttributeNode($attribute);
+            $element->setAttribute($name, $value);
+        }
+    }
+
+    /**
      * Park HTML attribute names that cannot survive the XML transport into collision-safe,
-     * XML-valid helper attributes. This is only called after the first XML bridge attempt
-     * failed, so ordinary documents pay no additional traversal cost.
+     * XML-valid helper attributes.
      *
      * @param object $html5Document <p>A "\\Dom\\HTMLDocument" of PHP >= 8.4.</p>
      *
-     * @return bool <p>TRUE when at least one attribute name was parked.</p>
+     * @return void
      */
-    private function parkXmlInvalidAttributeNames($html5Document): bool
+    private function parkXmlInvalidAttributeNames($html5Document)
     {
         /** @phpstan-ignore class.notFound, argument.type (PHP >= 8.4 only, guarded by isHtml5ParserSupported()) */
         $xPath = new \Dom\XPath($html5Document);
         /** @phpstan-ignore class.notFound (\Dom\XPath of PHP >= 8.4) */
         $elements = $xPath->query('//*');
-        $parked = false;
 
         foreach ($elements as $element) {
             $attributes = [];
@@ -628,11 +926,8 @@ class Html5DomParser extends HtmlDomParser
                 $element->setAttribute($helper, $value);
                 /** @phpstan-ignore method.notFound (\Dom\Element of PHP >= 8.4) */
                 $element->removeAttribute($name);
-                $parked = true;
             }
         }
-
-        return $parked;
     }
 
     /**
