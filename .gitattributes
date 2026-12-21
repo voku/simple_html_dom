@@ -1,4 +1,6 @@
 * text=auto
+/tests/fixtures/third-party/wpt/*.dat -text
+/tests/fixtures/third-party/symfony-css-selector/*.html -text
 
 /example export-ignore
 /tests export-ignore
