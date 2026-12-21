@@ -424,6 +424,16 @@ final class ContentPreservationTest extends \PHPUnit\Framework\TestCase
         static::assertStringNotContainsString('xmlns=""', $dom->html());
     }
 
+    public function testHtml5DomParserKeepsTheXmlnsAttributeOfInsertedHtmlNextToSvg()
+    {
+        $this->requireHtml5();
+
+        $dom = Html5DomParser::str_get_html('<div>x</div>');
+        $dom->findOne('div')->innerhtml = '<svg></svg><p xmlns="urn:user">a</p>';
+
+        static::assertStringContainsString('<p xmlns="urn:user">a</p>', $dom->html());
+    }
+
     /**
      * @return array<string, array{0: string}>
      */

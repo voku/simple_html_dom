@@ -463,10 +463,6 @@ class Html5DomParser extends HtmlDomParser
 
         self::restoreXmlInvalidCharacters($bridgeDocument, $token);
 
-        if ($xmlnsHelper !== null) {
-            $this->restoreXmlnsAttributes($bridgeDocument, $xmlnsHelper);
-        }
-
         if (\strpos($xml, ' xmlns=""') !== false) {
             // the declaration did its job, and it is not part of the source
             $elements = (new \DOMXPath($bridgeDocument))->query(
@@ -477,6 +473,10 @@ class Html5DomParser extends HtmlDomParser
                     $element->removeAttribute('xmlns');
                 }
             }
+        }
+
+        if ($xmlnsHelper !== null) {
+            $this->restoreXmlnsAttributes($bridgeDocument, $xmlnsHelper);
         }
 
         $fragment = $targetDocument->createDocumentFragment();
