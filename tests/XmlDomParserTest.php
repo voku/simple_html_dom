@@ -512,4 +512,28 @@ EOD;
         static::assertSame(0, $foo->count());
         static::assertCount(0, $foo);
     }
+
+    public function testARejectedDocumentDoesNotChangeTheLibxmlSettings()
+    {
+        $internalErrors = \libxml_use_internal_errors(false);
+
+        $xmlParser = new XmlDomParser();
+        $xmlParser->reportXmlErrorsAsException();
+
+        $message = '';
+
+        try {
+            $xmlParser->loadXml('<a><b></a>');
+        } catch (\InvalidArgumentException $e) {
+            $message = $e->getMessage();
+        } finally {
+            $internalErrorsAfterwards = \libxml_use_internal_errors($internalErrors);
+        }
+
+        static::assertStringContainsString('XML-Errors', $message);
+        static::assertFalse($internalErrorsAfterwards);
+
+        // PHP < 8: a disabled entity loader stops libxml from opening any file
+        static::assertTrue((new \DOMDocument())->load(__DIR__ . '/fixtures/test_xml_replace_expected.xml'));
+    }
 }

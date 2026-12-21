@@ -253,6 +253,14 @@ class XmlDomParser extends AbstractDomParser
             }
         }
 
+        // restore lib-xml settings, before an error is reported: it may be reported as an exception
+        \libxml_clear_errors();
+        \libxml_use_internal_errors($internalErrors);
+        // @phpstan-ignore isset.variable (only defined on PHP < 8 paths where it is used)
+        if (\PHP_VERSION_ID < 80000 && isset($disableEntityLoader)) {
+            \libxml_disable_entity_loader($disableEntityLoader);
+        }
+
         if (
             $documentFound === false
             &&
@@ -269,14 +277,6 @@ class XmlDomParser extends AbstractDomParser
 
         // set encoding
         $this->document->encoding = $this->getEncoding();
-
-        // restore lib-xml settings
-        \libxml_clear_errors();
-        \libxml_use_internal_errors($internalErrors);
-        // @phpstan-ignore isset.variable (only defined on PHP < 8 paths where it is used)
-        if (\PHP_VERSION_ID < 80000 && isset($disableEntityLoader)) {
-            \libxml_disable_entity_loader($disableEntityLoader);
-        }
 
         return $this->document;
     }

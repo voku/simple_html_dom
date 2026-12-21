@@ -2605,11 +2605,11 @@ HTML;
     {
         $dom = Html5DomParser::str_get_html('<p title=\'{"a":1}\'>key="a&amp;quot;b"</p>');
 
-        // HTML5: entities are resolved, so the text contains a literal "&quot;"; it is decoded like
-        // before, but its double quotes must not be turned into attribute-style single quotes
-        static::assertSame('key="a"b"', $dom->findOne('p')->text());
-        static::assertSame('key="a"b"', $dom->text());
-        static::assertSame('<p title=\'{"a":1}\'>key="a&quot;b"</p>', $dom->html());
+        // HTML5: "&amp;quot;" is the text "&quot;". It is resolved once by the parser and must not
+        // be decoded a second time, neither as text nor when it is serialized again
+        static::assertSame('key="a&quot;b"', $dom->findOne('p')->text());
+        static::assertSame('key="a&quot;b"', $dom->text());
+        static::assertSame('<p title=\'{"a":1}\'>key="a&amp;quot;b"</p>', $dom->html());
     }
 
     public function testAttributeWithBothQuoteTypesStaysValidHtml()
@@ -2629,7 +2629,16 @@ HTML;
         $dom = new Html5DomParser();
         $dom->load($html);
         $button = $dom->find('button');
-        static::assertSame($html, (string) $button);
+
+        // HTML5: "<" stays escaped where it could be read as a tag; the attribute value is the same
+        static::assertSame(
+            \str_replace(['<i ', '</i>'], ['&lt;i ', '&lt;/i>'], $html),
+            (string) $button
+        );
+        static::assertSame(
+            '<i class=\'fa fa-spinner fa-spin\'></i> Rotando...',
+            $dom->findOne('button')->getAttribute('data-loading-text')
+        );
     }
 
     public function testAmpHtmlStuff()

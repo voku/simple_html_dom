@@ -34,6 +34,31 @@ namespace voku\helper;
 class HtmlDomParser extends AbstractDomParser
 {
     /**
+     * Regular expression (delimiter "~") for everything whose content only looks like markup:
+     * comments, elements that contain raw text, and tags with their attribute values.
+     *
+     * A self-closed "<script/>" has no content for the libxml parser, so it is an ordinary tag.
+     */
+    private const NOT_MARKUP_PATTERN = '<!--(?:[^-]++|-(?!->))*+(?:-->|\z)'
+        . '|<(' . self::ELEMENTS_WITHOUT_MARKUP . ')\b' . self::TAG_REST_PATTERN . '(?<!/>)(?:[^<]++|<(?!/\1\b))*+</\1\b'
+        . '|<[a-z]' . self::TAG_REST_PATTERN;
+
+    /**
+     * HTML elements whose content is only text, with or without entities, for a regular expression.
+     */
+    private const ELEMENTS_WITHOUT_MARKUP = 'script|style|textarea|title|xmp|iframe|noembed|noframes';
+
+    /**
+     * HTML elements whose content is raw text, so it has no entities.
+     */
+    protected const RAW_TEXT_ELEMENTS = ['script', 'style', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'];
+
+    /**
+     * Regular expression for the rest of a tag, aware of quoted attribute values.
+     */
+    protected const TAG_REST_PATTERN = '(?:"[^"]*"|\'[^\']*\'|[^\'">]++)*+>';
+
+    /**
      * @var callable|null
      *
      * @phpstan-var null|callable(string $cssSelectorString, string $xPathString, \DOMXPath, \voku\helper\HtmlDomParser): string
@@ -173,6 +198,15 @@ class HtmlDomParser extends AbstractDomParser
     protected $keepBrokenHtml = false;
 
     /**
+     * Whether entities were already resolved while parsing, see "Html5DomParser". An entity in
+     * the serialized output is then the escaping of a literal character and must not be decoded
+     * when that would turn text into markup.
+     *
+     * @var bool
+     */
+    protected $entitiesResolvedByParser = false;
+
+    /**
      * @param \DOMNode|SimpleHtmlDomInterface|string $element HTML code or SimpleHtmlDomInterface, \DOMNode
      */
     public function __construct($element = null)
@@ -184,6 +218,11 @@ class HtmlDomParser extends AbstractDomParser
         $this->document->formatOutput = false;
 
         if ($element instanceof SimpleHtmlDomInterface) {
+            if ($element instanceof SimpleHtmlDom) {
+                $queryHtmlDomParser = $element->getQueryHtmlDomParser();
+                $this->entitiesResolvedByParser = $queryHtmlDomParser !== null && $queryHtmlDomParser->entitiesResolvedByParser;
+            }
+
             $element = $element->getNode();
         }
 
@@ -341,12 +380,9 @@ class HtmlDomParser extends AbstractDomParser
         $isDOMDocumentCreatedWithDoctype = false;
         if (\stripos($html, '<!DOCTYPE') !== false) {
             $isDOMDocumentCreatedWithDoctype = true;
-            if (
-                \preg_match('/(^.*?)<!DOCTYPE(?: [^>]*)?>/sui', $html, $matches_before_doctype)
-                &&
-                \trim($matches_before_doctype[1])
-            ) {
-                $html = \str_replace($matches_before_doctype[1], '', $html);
+            $doctypePosition = self::findMarkupPosition($html, '<!DOCTYPE(?: [^>]*)?>');
+            if (\is_int($doctypePosition) && \trim(\substr($html, 0, $doctypePosition))) {
+                $html = \substr($html, $doctypePosition);
             }
         }
 
@@ -364,20 +400,11 @@ class HtmlDomParser extends AbstractDomParser
             $this->isDOMDocumentCreatedWithCommentWrapper = true;
         }
 
-        /** @noinspection HtmlRequiredLangAttribute */
-        if (
-            \strpos($html, '<html ') === false
-            &&
-            \strpos($html, '<html>') === false
-        ) {
+        if (!self::hasStartTag($html, 'html')) {
             $this->isDOMDocumentCreatedWithoutHtmlWrapper = true;
         }
 
-        if (
-            \strpos($html, '<body ') === false
-            &&
-            \strpos($html, '<body>') === false
-        ) {
+        if (!self::hasStartTag($html, 'body')) {
             $this->isDOMDocumentCreatedWithoutBodyWrapper = true;
         }
 
@@ -395,12 +422,7 @@ class HtmlDomParser extends AbstractDomParser
             $this->isDOMDocumentCreatedWithEdgeWhitespace = true;
         }
 
-        /** @noinspection HtmlRequiredTitleElement */
-        if (
-            \strpos($html, '<head ') === false
-            &&
-            \strpos($html, '<head>') === false
-        ) {
+        if (!self::hasStartTag($html, 'head')) {
             $this->isDOMDocumentCreatedWithoutHeadWrapper = true;
         }
 
@@ -421,13 +443,12 @@ class HtmlDomParser extends AbstractDomParser
         }
 
         if (\stripos($html, '</html>') !== false) {
-            /** @noinspection NestedPositiveIfStatementsInspection */
-            if (
-                \preg_match('/<\/html>(.*?)/suiU', $html, $matches_after_html)
-                &&
-                \trim($matches_after_html[1])
-            ) {
-                $html = \str_replace($matches_after_html[0], $matches_after_html[1] . '</html>', $html);
+            $htmlEndPosition = self::findMarkupPosition($html, '</html>');
+            if (\is_int($htmlEndPosition)) {
+                $contentAfterHtml = \substr($html, $htmlEndPosition + \strlen('</html>'));
+                if (\trim($contentAfterHtml)) {
+                    $html = \substr($html, 0, $htmlEndPosition) . $contentAfterHtml . '</html>';
+                }
             }
         }
 
@@ -593,6 +614,274 @@ class HtmlDomParser extends AbstractDomParser
         }
 
         return $this->document;
+    }
+
+    /**
+     * Find the first occurrence of a tag / doctype that is real markup, so not one that is only
+     * mentioned in a comment, in an attribute value or in the text of e.g. a "<script>".
+     *
+     * @param string $html
+     * @param string $pattern <p>Regular expression, without delimiters ("~").</p>
+     *
+     * @return false|int|null <p>The byte offset, NULL if there is none, or FALSE if PCRE gave up.</p>
+     */
+    private static function findMarkupPosition(string $html, string $pattern)
+    {
+        $html = self::maskUnclosedRawTextElements($html);
+
+        $found = \preg_match(
+            '~' . $pattern . '|(?:' . self::NOT_MARKUP_PATTERN . ')(*SKIP)(*FAIL)~si',
+            $html,
+            $matches,
+            \PREG_OFFSET_CAPTURE
+        );
+
+        if ($found === false) {
+            return false;
+        }
+
+        return $found === 1 ? (int) $matches[0][1] : null;
+    }
+
+    /**
+     * Rename e.g. every "<script>" that has no end tag into an ordinary element, because it is
+     * handled as one. Otherwise the search for the end tag would start again at each of them.
+     *
+     * @param string $html
+     *
+     * @return string <p>A string of the same length.</p>
+     */
+    private static function maskUnclosedRawTextElements(string $html): string
+    {
+        $pattern = '~<(/?)(' . self::ELEMENTS_WITHOUT_MARKUP . ')\b~i';
+        $lastEndTags = [];
+        $unclosed = [];
+        $offset = 0;
+        while (\preg_match($pattern, $html, $match, \PREG_OFFSET_CAPTURE, $offset) === 1) {
+            $offset = $match[0][1] + \strlen($match[0][0]);
+            $tagName = \strtolower($match[2][0]);
+            if ($match[1][0] === '/') {
+                $lastEndTags[$tagName] = $match[0][1];
+                unset($unclosed[$tagName]);
+            } else {
+                $unclosed[$tagName] = true;
+            }
+        }
+
+        foreach (\array_keys($unclosed) as $tagName) {
+            $offset = $lastEndTags[$tagName] ?? 0;
+            $html = \substr($html, 0, $offset)
+                . \str_ireplace('<' . $tagName, '<x' . \substr($tagName, 1), \substr($html, $offset));
+        }
+
+        return $html;
+    }
+
+    /**
+     * Check if the input contains the start tag itself, not only a mention of it in e.g. a script.
+     *
+     * @param string $html
+     * @param string $tagName
+     *
+     * @return bool
+     */
+    private static function hasStartTag(string $html, string $tagName): bool
+    {
+        if (\strpos($html, '<' . $tagName . ' ') === false && \strpos($html, '<' . $tagName . '>') === false) {
+            return false;
+        }
+
+        return self::findMarkupPosition($html, '(?-i:<' . $tagName . '[ >])') !== null;
+    }
+
+    /**
+     * Remove the (attribute-less) start and end tags of an element that the parser added, but
+     * not the same string in e.g. a script or an attribute value.
+     *
+     * @param string $html
+     * @param string $tagName
+     *
+     * @return string
+     */
+    private static function removeGeneratedTags(string $html, string $tagName): string
+    {
+        $tags = ['<' . $tagName . '>', '</' . $tagName . '>'];
+        if (\strpos($html, $tags[0]) === false && \strpos($html, $tags[1]) === false) {
+            return $html;
+        }
+
+        $result = \preg_replace(
+            '~(?-i:</?' . $tagName . '>)|(?:' . self::NOT_MARKUP_PATTERN . ')(*SKIP)(*FAIL)~si',
+            '',
+            $html
+        );
+
+        return $result ?? \str_replace($tags, '', $html);
+    }
+
+    /**
+     * Resolve the entities of a serialized HTML5 tree, except where this would create markup or
+     * another entity: "&lt;script&gt;" is text and has to stay text.
+     *
+     * Raw text (scripts, styles) and comments have no entities at all, so they stay as they are.
+     *
+     * @param string $html
+     *
+     * @return string
+     */
+    private static function decodeHtml5Entities(string $html): string
+    {
+        if (\strpos($html, '&') === false && \strpos($html, "\r") === false) {
+            return $html;
+        }
+
+        // A "<" in front of an internal end tag stays escaped too, because that tag gets removed.
+        $entityPattern = '&(?:lt;(?![a-z/!?]|</simplevoku)|amp;(?![a-z#])|(?!lt;|amp;|#)[a-z][a-z0-9]*;)|\r';
+        $decodeEntity = static function (string $entity): string {
+            // an HTML parser would read a literal carriage return as a line feed
+            return $entity === "\r" ? '&#13;' : \html_entity_decode($entity, \ENT_QUOTES | \ENT_HTML5, 'UTF-8');
+        };
+
+        $rawTextElements = \implode('|', self::RAW_TEXT_ELEMENTS);
+        $result = \preg_replace_callback(
+            '~<!--(?:[^-]++|-(?!->))*+(?:-->|\z)'
+            . '|(<(' . $rawTextElements . ')\b' . self::TAG_REST_PATTERN . ')((?:[^<]++|<(?!/\2>))*+)'
+            . '|' . $entityPattern . '~i',
+            static function (array $matches) use ($entityPattern, $decodeEntity): string {
+                if (!isset($matches[1])) {
+                    return \strpos($matches[0], '<!--') === 0 ? $matches[0] : $decodeEntity($matches[0]);
+                }
+
+                // the attributes of a raw text element are ordinary attributes
+                $startTag = (string) \preg_replace_callback(
+                    '~' . $entityPattern . '~i',
+                    static function (array $entityMatches) use ($decodeEntity): string {
+                        return $decodeEntity($entityMatches[0]);
+                    },
+                    $matches[1]
+                );
+
+                // A literal "<" in escaped content is a child element, so this is not raw text, but
+                // e.g. the "<iframe>" of an SVG.
+                return $startTag . (
+                    self::isSerializedAsRawText($matches[2]) || \strpos($matches[3], '<') !== false
+                        ? $matches[3]
+                        : \html_entity_decode($matches[3], \ENT_QUOTES | \ENT_HTML5, 'UTF-8')
+                );
+            },
+            $html
+        );
+
+        return $result ?? $html;
+    }
+
+    /**
+     * Older libxml2 versions only know "<script>" and "<style>" as raw text and escape the
+     * content of the others, e.g. "<iframe>".
+     *
+     * @param string $tagName
+     *
+     * @return bool
+     */
+    private static function isSerializedAsRawText(string $tagName): bool
+    {
+        static $cache = [];
+
+        $tagName = \strtolower($tagName);
+        if (!isset($cache[$tagName])) {
+            $document = new \DOMDocument();
+            $element = $document->createElement($tagName);
+            $element->appendChild($document->createTextNode('<'));
+            $document->appendChild($element);
+
+            $cache[$tagName] = \strpos((string) $document->saveHTML($element), '&lt;') === false;
+        }
+
+        return $cache[$tagName];
+    }
+
+    /**
+     * In SVG / MathML e.g. a "<style>" is an ordinary element, so there it can have child elements.
+     *
+     * @param \DOMElement $element
+     *
+     * @return bool
+     */
+    private static function hasOnlyRawText(\DOMElement $element): bool
+    {
+        if (!\in_array(\strtolower($element->tagName), self::RAW_TEXT_ELEMENTS, true)) {
+            return false;
+        }
+
+        foreach ($element->childNodes as $childNode) {
+            if (!$childNode instanceof \DOMText) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Finalize text that was read from the DOM, for the "text()" methods.
+     *
+     * @param string $text
+     * @param bool   $multiDecodeNewHtmlEntity
+     *
+     * @return string
+     *
+     * @internal
+     */
+    public function fixTextOutput(string $text, bool $multiDecodeNewHtmlEntity = false): string
+    {
+        return $this->fixRawTextOutput(self::restoreEscapedText($text), $multiDecodeNewHtmlEntity);
+    }
+
+    /**
+     * Get the plain text of a text that has to be escaped in HTML, see "$domEscapedTextHelper".
+     *
+     * @param string $text
+     *
+     * @return string
+     *
+     * @internal
+     */
+    public static function restoreEscapedText(string $text): string
+    {
+        return \str_replace(
+            \array_values(self::$domEscapedTextHelper),
+            \array_keys(self::$domEscapedTextHelper),
+            $text
+        );
+    }
+
+    /**
+     * Like "fixTextOutput()", but for text that is still part of the HTML output.
+     *
+     * @param string $text
+     * @param bool   $multiDecodeNewHtmlEntity
+     *
+     * @return string
+     */
+    private function fixRawTextOutput(string $text, bool $multiDecodeNewHtmlEntity): string
+    {
+        if ($this->entitiesResolvedByParser && !$multiDecodeNewHtmlEntity) {
+            return self::putReplacedBackToPreserveHtmlEntities(\trim($text));
+        }
+
+        return $this->fixHtmlOutput($text, $multiDecodeNewHtmlEntity);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    protected function decodeHtmlEntity(string $content, bool $multiDecodeNewHtmlEntity): string
+    {
+        if ($this->entitiesResolvedByParser && !$multiDecodeNewHtmlEntity) {
+            return self::decodeHtml5Entities($content);
+        }
+
+        return parent::decodeHtmlEntity($content, $multiDecodeNewHtmlEntity);
     }
 
     /**
@@ -966,38 +1255,15 @@ class HtmlDomParser extends AbstractDomParser
         //          so we try to remove it here again ...
 
         if ($this->getIsDOMDocumentCreatedWithoutHtmlWrapper()) {
-            /** @noinspection HtmlRequiredLangAttribute */
-            $content = \str_replace(
-                [
-                    '<html>',
-                    '</html>',
-                ],
-                '',
-                $content
-            );
+            $content = self::removeGeneratedTags($content, 'html');
         }
 
         if ($this->getIsDOMDocumentCreatedWithoutHeadWrapper()) {
-            /** @noinspection HtmlRequiredTitleElement */
-            $content = \str_replace(
-                [
-                    '<head>',
-                    '</head>',
-                ],
-                '',
-                $content
-            );
+            $content = self::removeGeneratedTags($content, 'head');
         }
 
         if ($this->getIsDOMDocumentCreatedWithoutBodyWrapper()) {
-            $content = \str_replace(
-                [
-                    '<body>',
-                    '</body>',
-                ],
-                '',
-                $content
-            );
+            $content = self::removeGeneratedTags($content, 'body');
         }
 
         if ($this->getIsDOMDocumentCreatedWithFakeEndScript()) {
@@ -1671,6 +1937,19 @@ class HtmlDomParser extends AbstractDomParser
     {
         $text = '';
 
+        // The content of a raw text element is not escaped, but its text node alone would be.
+        if (
+            $this->entitiesResolvedByParser
+            &&
+            $this->createdFromNode
+            &&
+            $this->document->documentElement
+            &&
+            self::hasOnlyRawText($this->document->documentElement)
+        ) {
+            return $this->fixRawTextOutput($this->document->documentElement->textContent, $multiDecodeNewHtmlEntity);
+        }
+
         if ($this->document->documentElement) {
             if ($this->shouldUseWholeDocumentSerializationForInnerHtmlOnPhpLt8()) {
                 $text = $this->document->saveHTML();
@@ -1719,7 +1998,7 @@ class HtmlDomParser extends AbstractDomParser
             }
         }
 
-        return $this->fixHtmlOutput(\implode('', $parts), $multiDecodeNewHtmlEntity);
+        return $this->fixTextOutput(\implode('', $parts), $multiDecodeNewHtmlEntity);
     }
 
     /**

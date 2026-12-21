@@ -57,6 +57,25 @@ abstract class AbstractDomParser implements DomParserInterface
     ];
 
     /**
+     * Placeholder for a "<" that is followed by a replaced character, see
+     * "protectLessThanBeforeSymbols()".
+     *
+     * @var string
+     */
+    private static $domLessThanHelper = 'SHDOM_LESS_THAN';
+
+    /**
+     * Placeholders for characters of a text that have to be escaped in HTML, although the
+     * serializer would not do it. In plain text they are just the character.
+     *
+     * @var string[]
+     */
+    protected static $domEscapedTextHelper = [
+        '&' => 'SHDOM_ESCAPED_AMP',
+        '<' => 'SHDOM_ESCAPED_LESS_THAN',
+    ];
+
+    /**
      * @var callable|null
      *
      * @phpstan-var null|callable(array{0: \voku\helper\XmlDomParser|\voku\helper\HtmlDomParser}): void
@@ -550,8 +569,23 @@ abstract class AbstractDomParser implements DomParserInterface
     public static function putReplacedBackToPreserveHtmlEntities(string $html, bool $putBrokenReplacedBack = true): string
     {
         static $DOM_REPLACE__HELPER_CACHE = null;
+        static $RARE_REPLACE__HELPER_CACHE = [];
 
         if ($DOM_REPLACE__HELPER_CACHE === null) {
+            $RARE_REPLACE__HELPER_CACHE['tmp'] = \array_values(self::$domEscapedTextHelper);
+            $RARE_REPLACE__HELPER_CACHE['orig'] = ['&amp;', '&lt;'];
+
+            // The "<" is only restored together with the symbol behind it. The placeholder may also
+            // be part of the content, and there "<" + "img" would create an element.
+            foreach ([self::$domLinkReplaceHelper, self::$domReplaceHelper] as $helper) {
+                foreach ($helper['orig'] as $index => $symbol) {
+                    if (\strlen($symbol) === 1) {
+                        $RARE_REPLACE__HELPER_CACHE['tmp'][] = self::$domLessThanHelper . $helper['tmp'][$index];
+                        $RARE_REPLACE__HELPER_CACHE['orig'][] = '<' . $symbol;
+                    }
+                }
+            }
+
             $DOM_REPLACE__HELPER_CACHE['tmp'] = \array_merge(
                 self::$domLinkReplaceHelper['tmp'],
                 self::$domReplaceHelper['tmp']
@@ -596,6 +630,10 @@ abstract class AbstractDomParser implements DomParserInterface
             $html = \str_ireplace(self::$domBrokenReplaceHelper['tmp'], self::$domBrokenReplaceHelper['orig'], $html);
         }
 
+        if (\stripos($html, 'LESS_THAN') !== false || \stripos($html, self::$domEscapedTextHelper['&']) !== false) {
+            $html = \str_ireplace($RARE_REPLACE__HELPER_CACHE['tmp'], $RARE_REPLACE__HELPER_CACHE['orig'], $html);
+        }
+
         return \str_ireplace($DOM_REPLACE__HELPER_CACHE['tmp'], $DOM_REPLACE__HELPER_CACHE['orig'], $html);
     }
 
@@ -609,6 +647,9 @@ abstract class AbstractDomParser implements DomParserInterface
         // init
         $linksNew = [];
         $linksOld = [];
+
+        // "<html ⚡" is a tag, and a "[" is only replaced in a link, see below
+        $html = self::protectLessThanBeforeSymbols($html, ['&', '|', '+', '%', '@']);
 
         if (\strpos($html, 'http') !== false) {
             // regEx for e.g.: [https://www.domain.de/foo.php?foobar=1&email=lars%40moelleken.org&guid=test1233312&{{foo}}#foo]
@@ -631,11 +672,42 @@ abstract class AbstractDomParser implements DomParserInterface
         if ($linksNewCount > 0 && \count($linksOld) === $linksNewCount) {
             $search = \array_merge($linksOld, self::$domReplaceHelper['orig']);
             $replace = \array_merge($linksNew, self::$domReplaceHelper['tmp']);
+
+            if (\stripos($html, '<[http') !== false) {
+                // first of all, so that a "<" is only replaced together with the "[" behind it
+                $lessThanLinks = [];
+                foreach ($linksOld as $linkKey => $linkOld) {
+                    if ($linkOld[0] === '[') {
+                        $lessThanLinks['<' . $linkOld] = self::$domLessThanHelper . $linksNew[$linkKey];
+                    }
+                }
+
+                $search = \array_merge(\array_keys($lessThanLinks), $search);
+                $replace = \array_merge(\array_values($lessThanLinks), $replace);
+            }
         } else {
             $search = self::$domReplaceHelper['orig'];
             $replace = self::$domReplaceHelper['tmp'];
         }
 
         return \str_replace($search, $replace, $html);
+    }
+
+    /**
+     * A "<" followed by e.g. "%" or "&" is text, but the placeholders start with a letter, so
+     * "a <% b" would become a tag.
+     *
+     * @param string   $html
+     * @param string[] $symbols <p>The symbols that are about to be replaced.</p>
+     *
+     * @return string
+     */
+    protected static function protectLessThanBeforeSymbols(string $html, array $symbols): string
+    {
+        foreach ($symbols as $symbol) {
+            $html = \str_replace('<' . $symbol, self::$domLessThanHelper . $symbol, $html);
+        }
+
+        return $html;
     }
 }

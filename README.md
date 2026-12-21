@@ -91,7 +91,10 @@ browser does, and elements that libxml would have dropped or moved.
 What is different, and why it is a separate class:
 
 - HTML entities are resolved to their characters, as the specification requires, so `&nbsp;`
-  and `&amp;` come back as ` ` and `&` instead of staying entities.
+  and `&amp;` come back as ` ` and `&` instead of staying entities. In `html()`, `<` and `&` stay
+  escaped wherever they would otherwise become markup, so `&lt;script&gt;` never turns into an
+  element. `text()` and `getAttribute()` return plain, unescaped text: escape it before you put it
+  into HTML.
 - The HTML5 parser always builds a complete document, so `getDocument()->documentElement` is
   always `<html>`, even for a fragment. `html()` / `innerHtml()` still return the fragment.
 - A bare attribute has the empty string as its value, exactly as in a browser, so
