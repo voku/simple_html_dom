@@ -555,6 +555,11 @@ class Html5DomParser extends HtmlDomParser
             $overrideEncoding
         );
 
+        // INFO: the content is already decoded, so the XML transport is always UTF-8. In the charset
+        //          of the page it fails if the system can read, but not write that charset, e.g.
+        //          "EUC-KR" on Alpine Linux.
+        $html5Document->charset = 'UTF-8';
+
         // INFO: in HTML an "xmlns" attribute is just an attribute, but the XML transport
         //          used below would turn it into a real namespace declaration and every
         //          generated XPath query of this library would stop matching. It is
@@ -655,7 +660,7 @@ class Html5DomParser extends HtmlDomParser
     {
         return \strpos($html, '&#') !== false
                &&
-               \preg_match('/&#(?:0*13(?![0-9])|x0*d(?![0-9a-f]))/i', $html) === 1;
+               \preg_match('/&#(?:0*13(?!\d)|x0*d(?![0-9a-f]))/i', $html) === 1;
     }
 
     /**

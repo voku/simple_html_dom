@@ -165,7 +165,17 @@ final class ContentPreservationTest extends \PHPUnit\Framework\TestCase
     {
         $this->requireHtml5();
 
-        static::assertSame($expected ?? $html, Html5DomParser::str_get_html($html)->html());
+        static::assertSame(self::asSerialized($expected ?? $html), Html5DomParser::str_get_html($html)->html());
+    }
+
+    public function testHtml5DomParserKeepsControlCharactersInTheDom()
+    {
+        $this->requireHtml5();
+
+        $dom = Html5DomParser::str_get_html("<p title=\"a\x01b\">a\x0b\fb</p>");
+
+        static::assertSame("a\x0b\fb", $dom->getDocument()->textContent);
+        static::assertSame("a\x01b", $dom->findOne('p')->getAttribute('title'));
     }
 
     public function testHtml5DomParserAcceptsContentXmlCannotRepresentInMutations()
@@ -175,7 +185,32 @@ final class ContentPreservationTest extends \PHPUnit\Framework\TestCase
         $dom = Html5DomParser::str_get_html('<div>x</div>');
         $dom->findOne('div')->innerhtml = "<!-- a -- b --><i\">a\fb</i\">";
 
-        static::assertSame("<div><!-- a -- b --><i\">a\fb</i\"></div>", $dom->html());
+        static::assertSame(self::asSerialized("<div><!-- a -- b --><i\">a\fb</i\"></div>"), $dom->html());
+        static::assertSame("a\fb", $dom->getDocument()->textContent);
+    }
+
+    public function testHtml5DomParserReadsCharsetsTheSystemCannotWrite()
+    {
+        $this->requireHtml5();
+
+        // "EUC-KR" for the two syllables of "Hangul"
+        $dom = Html5DomParser::str_get_html("<meta charset=\"euc-kr\"><p>\xc7\xd1\xb1\xdb &euro;</p>");
+
+        static::assertSame("\u{d55c}\u{ae00} \u{20ac}", $dom->findOne('p')->text());
+    }
+
+    /**
+     * libxml2 < 2.14 keeps control characters in the DOM, but drops them when it writes HTML.
+     */
+    private static function asSerialized(string $html): string
+    {
+        $document = new \DOMDocument();
+        $element = $document->appendChild($document->createElement('p'));
+        $element->appendChild($document->createTextNode("\x01"));
+
+        return $document->saveHTML($element) === "<p>\x01</p>"
+            ? $html
+            : (string) \preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/', '', $html);
     }
 
     private function requireHtml5()

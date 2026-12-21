@@ -6,6 +6,7 @@
 /tests export-ignore
 /.editorconfig export-ignore
 /.scrutinizer.yml export-ignore
+/.sonarcloud.properties export-ignore
 /.styleci.yml export-ignore
 /.gitattributes export-ignore
 /.gitignore export-ignore

@@ -109,9 +109,11 @@ final class SymfonyCssSelectorCrossCheckTest extends \PHPUnit\Framework\TestCase
     {
         $document = new \DOMDocument();
         $internalErrors = \libxml_use_internal_errors(true);
-        $document->loadHTMLFile(self::FIXTURES . $file);
+        $loaded = $document->loadHTMLFile(self::FIXTURES . $file);
         \libxml_clear_errors();
         \libxml_use_internal_errors($internalErrors);
+
+        static::assertTrue($loaded, 'The reference document could not be loaded.');
 
         return new \DOMXPath($document);
     }
