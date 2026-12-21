@@ -648,8 +648,8 @@ abstract class AbstractDomParser implements DomParserInterface
         $linksNew = [];
         $linksOld = [];
 
-        // "<html ⚡" is a tag, and a "[" is only replaced in front of a link
-        $html = self::protectLessThanBeforeSymbols($html, ['&', '|', '+', '%', '@', '[http']);
+        // "<html ⚡" is a tag, and a "[" is only replaced in a link, see below
+        $html = self::protectLessThanBeforeSymbols($html, ['&', '|', '+', '%', '@']);
 
         if (\strpos($html, 'http') !== false) {
             // regEx for e.g.: [https://www.domain.de/foo.php?foobar=1&email=lars%40moelleken.org&guid=test1233312&{{foo}}#foo]
@@ -672,6 +672,19 @@ abstract class AbstractDomParser implements DomParserInterface
         if ($linksNewCount > 0 && \count($linksOld) === $linksNewCount) {
             $search = \array_merge($linksOld, self::$domReplaceHelper['orig']);
             $replace = \array_merge($linksNew, self::$domReplaceHelper['tmp']);
+
+            if (\stripos($html, '<[http') !== false) {
+                // first of all, so that a "<" is only replaced together with the "[" behind it
+                $lessThanLinks = [];
+                foreach ($linksOld as $linkKey => $linkOld) {
+                    if ($linkOld[0] === '[') {
+                        $lessThanLinks['<' . $linkOld] = self::$domLessThanHelper . $linksNew[$linkKey];
+                    }
+                }
+
+                $search = \array_merge(\array_keys($lessThanLinks), $search);
+                $replace = \array_merge(\array_values($lessThanLinks), $replace);
+            }
         } else {
             $search = self::$domReplaceHelper['orig'];
             $replace = self::$domReplaceHelper['tmp'];

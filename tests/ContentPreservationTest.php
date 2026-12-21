@@ -348,6 +348,141 @@ final class ContentPreservationTest extends \PHPUnit\Framework\TestCase
         static::assertSame('<div>simplevokuchar41;</div>', $dom->html());
     }
 
+    public function testABracketInFrontOfALinkSchemeIsKept()
+    {
+        foreach (['<[https]>', '<[http]> x', '<[httpfoo https://example.com]>', '<[https://example.com]>', '<[https://example.com/a] and [https://example.com/a]b'] as $text) {
+            $dom = HtmlDomParser::str_get_html('<p>' . $text . '</p>');
+
+            static::assertSame('<p>' . $text . '</p>', $dom->html());
+            static::assertSame($text, $dom->findOne('p')->text());
+        }
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: bool}>
+     */
+    public static function foreignContentProvider(): array
+    {
+        return [
+            'svg'                             => ['<svg>|</svg>', true],
+            'math'                            => ['<math>|</math>', true],
+            'svg > desc'                      => ['<svg><desc>|</desc></svg>', false],
+            'math > desc'                     => ['<math><desc>|</desc></math>', true],
+            'math > title'                    => ['<math><title>|</title></math>', true],
+            'math > svg > desc'               => ['<math><svg><desc>|</desc></svg></math>', true],
+            'math > mtext'                    => ['<math><mtext>|</mtext></math>', false],
+            'math > mtext > mglyph'           => ['<math><mtext><mglyph>|</mglyph></mtext></math>', true],
+            'math > mi > malignmark'          => ['<math><mi><malignmark>|</malignmark></mi></math>', true],
+            'svg > mi'                        => ['<svg><mi>|</mi></svg>', true],
+            'svg > foreignObject'             => ['<svg><foreignObject><p>|</p></foreignObject></svg>', false],
+            'svg > foreignObject > math'      => ['<svg><foreignObject><math><desc>|</desc></math></foreignObject></svg>', true],
+            'svg > annotation-xml'            => ['<svg><annotation-xml encoding="text/html">|</annotation-xml></svg>', true],
+            'annotation-xml'                  => ['<math><annotation-xml>|</annotation-xml></math>', true],
+            'annotation-xml (unknown)'        => ['<math><annotation-xml encoding="foo">|</annotation-xml></math>', true],
+            'annotation-xml (HTML)'           => ['<math><annotation-xml encoding="Text/HTML">|</annotation-xml></math>', false],
+            'annotation-xml (HTML) > mglyph'  => ['<math><annotation-xml encoding="text/html"><mglyph>|</mglyph></annotation-xml></math>', false],
+            'annotation-xml (XHTML)'          => ['<math><annotation-xml encoding="application/xhtml+xml">|</annotation-xml></math>', false],
+            'annotation-xml > svg'            => ['<math><annotation-xml><svg>|</svg></annotation-xml></math>', true],
+            'annotation-xml > svg > desc'     => ['<math><annotation-xml><svg><desc>|</desc></svg></annotation-xml></math>', false],
+        ];
+    }
+
+    /**
+     * Only in SVG / MathML the content of "<style>" has entities.
+     *
+     * @dataProvider foreignContentProvider
+     */
+    public function testHtml5DomParserKnowsIfAStyleElementIsForeign(string $markup, bool $isForeign)
+    {
+        $this->requireHtml5();
+
+        $html = \str_replace('|', $isForeign ? '<style>&lt;img src=x></style>' : '<style>a<b && c>d</style>', $markup);
+
+        $document = Html5DomParser::str_get_html($html);
+        $mutation = Html5DomParser::str_get_html('<div>x</div>');
+        $mutation->findOne('div')->innerhtml = $html;
+
+        foreach ([$document->html(), $mutation->html()] as $output) {
+            static::assertCount(0, Html5DomParser::str_get_html($output)->findMulti('img'), $output);
+            // a mutation writes MathML in SVG, and the other way around, with the prefix "default:"
+            static::assertStringContainsString(
+                $isForeign ? 'style>&lt;img src=x' : '<style>a<b && c>d</style>',
+                $output
+            );
+        }
+    }
+
+    public function testHtml5DomParserFindsHtmlInsideOfInsertedSvg()
+    {
+        $this->requireHtml5();
+
+        $dom = Html5DomParser::str_get_html('<div>x</div>');
+        $dom->findOne('div')->innerhtml = '<svg><foreignObject><p>a <b>c</b></p></foreignObject></svg><p>d</p>';
+
+        static::assertCount(2, $dom->findMulti('p'));
+        static::assertStringContainsString('<foreignObject><p>a <b>c</b></p></foreignObject>', $dom->html());
+        static::assertStringNotContainsString('xmlns=""', $dom->html());
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function encodedDocumentProvider(): array
+    {
+        $html = '<!doctype html><html><head></head><body><svg><style>&lt;img src=x></style></svg><p>&#13;a</p></body></html>';
+
+        return [
+            'UTF-16LE'    => ["\xFF\xFE" . \mb_convert_encoding($html, 'UTF-16LE', 'UTF-8')],
+            'UTF-16BE'    => ["\xFE\xFF" . \mb_convert_encoding($html, 'UTF-16BE', 'UTF-8')],
+            'ISO-2022-JP' => [\str_replace(['<head>', '<svg>', '<style>'], ['<head><meta charset="iso-2022-jp">', "<s\x1B(Bvg>", "<st\x1B(Byle>"], $html)],
+        ];
+    }
+
+    /**
+     * @dataProvider encodedDocumentProvider
+     */
+    public function testHtml5DomParserEscapesForeignTextInEveryEncoding(string $html)
+    {
+        $this->requireHtml5();
+
+        $dom = Html5DomParser::str_get_html($html);
+
+        static::assertCount(1, $dom->findMulti('style'));
+        static::assertSame('<img src=x>', $dom->findOne('style')->text());
+        static::assertSame("\ra", $dom->findOne('p')->getNode()->textContent);
+        static::assertCount(0, Html5DomParser::str_get_html($dom->html())->findMulti('img'), $dom->html());
+    }
+
+    public function testHtml5DomParserRestoresNamesInTheChildElementsOfAForeignStyleElement()
+    {
+        $this->requireHtml5();
+
+        $html = '<svg><style><!-- <g data-simplevokuinvalidattr-62616440="x"> --><g title="data-simplevokuinvalidattr-62616440=" bad@="x">y</g></style></svg>';
+        $dom = Html5DomParser::str_get_html($html);
+
+        static::assertSame($html, $dom->html());
+        static::assertStringContainsString(' bad@="x">y</g>', $dom->findOne('style')->innerHtml());
+        static::assertStringContainsString(' bad@="x">y</g>', $dom->findOne('style')->outerHtml());
+    }
+
+    public function testHtml5DomParserFindsAFreeMarkerForParkedCharactersFast()
+    {
+        $this->requireHtml5();
+
+        $text = 'simplevokuchar';
+        for ($i = 1; $i <= 50000; ++$i) {
+            $text .= ' simplevokuchar' . $i . 'x';
+        }
+
+        $dom = Html5DomParser::str_get_html('<div>x</div>');
+        $start = \microtime(true);
+        $dom->findOne('div')->innerhtml = '&#1;' . $text;
+
+        // it was about 30 seconds when every number was tried
+        static::assertLessThan(5, \microtime(true) - $start);
+        static::assertStringEndsWith($text, $dom->findOne('div')->text());
+    }
+
     private function requireHtml5()
     {
         if (!Html5DomParser::isHtml5ParserSupported()) {

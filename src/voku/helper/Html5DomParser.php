@@ -125,6 +125,13 @@ class Html5DomParser extends HtmlDomParser
     private $invalidElementNameDomToPublic = [];
 
     /**
+     * An SVG / MathML "<style>" etc. of the document has child elements. In HTML it is only text.
+     *
+     * @var bool
+     */
+    private $hasElementsInRawText = false;
+
+    /**
      * Protect only input that the shared output cleanup would otherwise change or that the
      * XML transport cannot represent directly.
      *
@@ -246,10 +253,29 @@ class Html5DomParser extends HtmlDomParser
             . '|</?[a-z]' . self::TAG_REST_PATTERN . '~i',
             function (array $matches): string {
                 if (isset($matches[1])) {
-                    return $this->restoreInvalidNamesInTag($matches[1]) . $matches[3];
+                    return $this->restoreInvalidNamesInTag($matches[1])
+                        . ($this->hasElementsInRawText ? $this->restoreInvalidNamesInMarkup($matches[3]) : $matches[3]);
                 }
 
                 return \strpos($matches[0], '<!--') === 0 ? $matches[0] : $this->restoreInvalidNamesInTag($matches[0]);
+            },
+            $html
+        );
+
+        return $restored ?? $html;
+    }
+
+    /**
+     * @param string $html <p>The content of an SVG / MathML "<style>" etc.</p>
+     *
+     * @return string
+     */
+    private function restoreInvalidNamesInMarkup(string $html): string
+    {
+        $restored = \preg_replace_callback(
+            '~<!--(?:[^-]++|-(?!->))*+(?:-->|\z)(*SKIP)(*F)|</?[a-z]' . self::TAG_REST_PATTERN . '~i',
+            function (array $matches): string {
+                return $this->restoreInvalidNamesInTag($matches[0]);
             },
             $html
         );
@@ -383,6 +409,8 @@ class Html5DomParser extends HtmlDomParser
 
         $this->parkXmlInvalidContent($html5Document, $token);
 
+        // HTML inside of SVG / MathML must not inherit that namespace, see "bridgeHtml5Fragment()"
+        $htmlNamespace = \preg_match('~<(?:svg|math)\b~i', $html) === 1 ? ' xmlns=""' : '';
         $xml = '';
         foreach ($context->childNodes as $childNode) {
             /** @phpstan-ignore method.notFound (Dom\\HTMLDocument::saveXml() of PHP >= 8.4) */
@@ -395,7 +423,11 @@ class Html5DomParser extends HtmlDomParser
 
             // innerHTML has no HTML_NO_DEFAULT_NS option. Strip only the namespace PHP adds
             // for ordinary HTML elements; foreign namespaces remain intact.
-            $xml .= \str_replace(' xmlns="http://www.w3.org/1999/xhtml"', '', $serialized);
+            $xml .= \preg_replace(
+                '~(<[^\s<>/]++) xmlns="http://www\.w3\.org/1999/xhtml"~',
+                '$1' . $htmlNamespace,
+                $serialized
+            );
         }
 
         return [$xml, $xmlnsHelper, $token];
@@ -435,6 +467,18 @@ class Html5DomParser extends HtmlDomParser
             $this->restoreXmlnsAttributes($bridgeDocument, $xmlnsHelper);
         }
 
+        if (\strpos($xml, ' xmlns=""') !== false) {
+            // the declaration did its job, and it is not part of the source
+            $elements = (new \DOMXPath($bridgeDocument))->query(
+                '//*[namespace-uri() = "" and (namespace-uri(..) != "" or parent::simplevokuhtmlfragment)]'
+            );
+            foreach ($elements === false ? [] : $elements as $element) {
+                if ($element instanceof \DOMElement) {
+                    $element->removeAttribute('xmlns');
+                }
+            }
+        }
+
         $fragment = $targetDocument->createDocumentFragment();
         $root = $bridgeDocument->documentElement;
         if (!$root instanceof \DOMElement) {
@@ -471,6 +515,7 @@ class Html5DomParser extends HtmlDomParser
         $this->invalidAttributeNamePublicToDom = [];
         $this->invalidAttributeNameDomToPublic = [];
         $this->invalidElementNameDomToPublic = [];
+        $this->hasElementsInRawText = false;
 
         if (!static::isHtml5ParserSupported()) {
             throw new \RuntimeException(
@@ -568,19 +613,24 @@ class Html5DomParser extends HtmlDomParser
         //          "EUC-KR" on Alpine Linux.
         $html5Document->charset = 'UTF-8';
 
+        // INFO: the checks below search the source for names. In UTF-16 and ISO-2022-JP there can be
+        //          other bytes between the letters, so they need the decoded content instead.
+        /** @phpstan-ignore method.notFound (\Dom\HTMLDocument of PHP >= 8.4) */
+        $source = \strpbrk($html, "\0\x1B") === false ? $html : (string) $html5Document->saveHtml();
+
         // INFO: in HTML an "xmlns" attribute is just an attribute, but the XML transport
         //          used below would turn it into a real namespace declaration and every
         //          generated XPath query of this library would stop matching. It is
         //          parked under a placeholder name and restored after the transport.
-        $xmlnsHelper = \stripos($html, 'xmlns') !== false
+        $xmlnsHelper = \stripos($source, 'xmlns') !== false
             ? $this->parkXmlnsAttributes($html5Document)
             : null;
 
-        if (\stripos($html, 'xlink:') !== false) {
+        if (\stripos($source, 'xlink:') !== false) {
             $this->removeXlinkNamespace($html5Document);
         }
 
-        $this->protectForeignRawText($html5Document, $html);
+        $this->protectForeignRawText($html5Document, $source);
 
         $xml = $html5Document->saveXml();
 
@@ -589,7 +639,10 @@ class Html5DomParser extends HtmlDomParser
         }
 
         $detail = '';
-        $document = self::hasCarriageReturnReference($html) ? null : $this->loadBridgeXml($xml, $detail);
+        $hasCarriageReturn = $source === $html
+            ? self::hasCarriageReturnReference($html)
+            : \strpos($source, "\r") !== false;
+        $document = $hasCarriageReturn ? null : $this->loadBridgeXml($xml, $detail);
 
         if ($document === null) {
             $token = self::createBridgeToken($html . $xml);
@@ -681,9 +734,9 @@ class Html5DomParser extends HtmlDomParser
     private static function createBridgeToken(string $content): string
     {
         $token = 'simplevokuchar';
-        $suffix = 0;
         while (\strpos($content, $token) !== false) {
-            $token = 'simplevokuchar' . ++$suffix . 'x';
+            // not a counter: the content could contain all of the first numbers
+            $token = 'simplevokuchar' . \hash('sha256', $token . $content) . 'x';
         }
 
         return $token;
@@ -732,6 +785,11 @@ class Html5DomParser extends HtmlDomParser
             /** @phpstan-ignore method.notFound, property.notFound (\Dom\Element of PHP >= 8.4) */
             $element->rename($element->namespaceURI, $helper);
         }
+
+        /** @phpstan-ignore class.notFound (\Dom\XPath of PHP >= 8.4) */
+        $this->hasElementsInRawText = $this->hasElementsInRawText || $xPath->evaluate(
+            'boolean(//*[local-name() = "' . \implode('" or local-name() = "', self::RAW_TEXT_ELEMENTS) . '"]/*)'
+        );
 
         $park = static function (array $matches) use ($token): string {
             return $token . \bin2hex($matches[0]) . ';';
@@ -835,7 +893,7 @@ class Html5DomParser extends HtmlDomParser
      * "&lt;img onerror=...&gt;" into an element.
      *
      * @param object $html5Document <p>A "\Dom\HTMLDocument" of PHP >= 8.4.</p>
-     * @param string $html
+     * @param string $html          <p>The decoded source.</p>
      *
      * @return void
      */
@@ -849,34 +907,124 @@ class Html5DomParser extends HtmlDomParser
             return;
         }
 
-        $local = static function (string ...$names): string {
-            return '(local-name() = "' . \implode('" or local-name() = "', $names) . '")';
-        };
-
-        // the closest ancestor that switches between HTML and foreign content decides
-        $isForeign = 'ancestor::*['
-            . $local('svg', 'math', 'foreignObject', 'desc', 'title', 'mi', 'mo', 'mn', 'ms', 'mtext')
-            . ' or (local-name() = "annotation-xml" and @encoding)'
-            . '][1][' . $local('svg', 'math') . ']';
-        $isRawText = $local(...self::RAW_TEXT_ELEMENTS);
-
-        // The serializer does not escape the text of child elements either. Only an HTML "<script>"
-        // etc. in there, inside of a "<foreignObject>", really has raw text.
-        $query = '//*[' . $isRawText . '][' . $isForeign . ']'
-            . '//text()[not(parent::*[' . $isRawText . '][not(' . $isForeign . ')])]';
-
         /** @phpstan-ignore class.notFound, argument.type (PHP >= 8.4 only, guarded by isHtml5ParserSupported()) */
         $xPath = new \Dom\XPath($html5Document);
+        $visitedRoots = [];
 
         /** @phpstan-ignore class.notFound (\Dom\XPath of PHP >= 8.4) */
-        foreach ($xPath->query($query) as $text) {
-            /** @phpstan-ignore property.notFound, property.notFound (\Dom\Text of PHP >= 8.4) */
-            $text->data = \str_replace(
-                \array_keys(self::$domEscapedTextHelper),
-                \array_values(self::$domEscapedTextHelper),
-                $text->data
-            );
+        foreach (\iterator_to_array($xPath->query('//*[local-name() = "svg" or local-name() = "math"]')) as $root) {
+            if (isset($visitedRoots[\spl_object_id($root)])) {
+                continue;
+            }
+
+            // each entry: the element, the namespace of its parent, whether the parent switches back
+            // to HTML content, and whether the element is inside of a foreign "<style>" etc.
+            $stack = [[$root, 'html', true, false]];
+            while ($stack !== []) {
+                [$element, $parentNamespace, $isInHtmlContent, $isInForeignRawText] = \array_pop($stack);
+
+                /** @phpstan-ignore property.notFound (\Dom\Element of PHP >= 8.4) */
+                $name = $element->localName;
+                $namespace = self::getHtml5Namespace($element, $parentNamespace, $isInHtmlContent);
+                if ($name === 'svg' || $name === 'math') {
+                    $visitedRoots[\spl_object_id($element)] = $element;
+                }
+
+                $isRawText = \in_array($name, self::RAW_TEXT_ELEMENTS, true);
+                $isInForeignRawText = $isInForeignRawText || ($isRawText && $namespace !== 'html');
+                $isHtmlIntegrationPoint = $namespace === 'html' || self::isHtmlIntegrationPoint($element, $namespace);
+
+                /** @phpstan-ignore property.notFound, property.notFound (\Dom\Node of PHP >= 8.4) */
+                for ($child = $element->firstChild; $child !== null; $child = $child->nextSibling) {
+                    /** @phpstan-ignore property.notFound (\Dom\Node of PHP >= 8.4) */
+                    if ($child->nodeType === \XML_ELEMENT_NODE) {
+                        $stack[] = [$child, $namespace, $isHtmlIntegrationPoint, $isInForeignRawText];
+                    } elseif (
+                        // The serializer does not escape the text of child elements either. Only an
+                        // HTML "<script>" etc. in there really has raw text.
+                        $isInForeignRawText
+                        &&
+                        !($isRawText && $namespace === 'html')
+                        &&
+                        /** @phpstan-ignore property.notFound (\Dom\Node of PHP >= 8.4) */
+                        $child->nodeType === \XML_TEXT_NODE
+                    ) {
+                        /** @phpstan-ignore property.notFound, property.notFound (\Dom\Text of PHP >= 8.4) */
+                        $child->data = \str_replace(
+                            \array_keys(self::$domEscapedTextHelper),
+                            \array_values(self::$domEscapedTextHelper),
+                            $child->data
+                        );
+                    }
+                }
+            }
         }
+    }
+
+    /**
+     * Get the namespace the HTML5 parser has chosen for an element: "html", "svg" or "math".
+     *
+     * A document is parsed without namespaces ("\Dom\HTML_NO_DEFAULT_NS"), so this follows the
+     * rules of the HTML specification for foreign content. The name of an element or of a single
+     * ancestor is not enough: "<desc>" contains HTML in SVG, but not in MathML.
+     *
+     * @param object $element         <p>A "\Dom\Element" of PHP >= 8.4.</p>
+     * @param string $parentNamespace
+     * @param bool   $isInHtmlContent <p>The parent contains HTML content.</p>
+     *
+     * @return string
+     */
+    private static function getHtml5Namespace($element, string $parentNamespace, bool $isInHtmlContent): string
+    {
+        /** @phpstan-ignore property.notFound (\Dom\Element of PHP >= 8.4) */
+        $namespaceUri = (string) $element->namespaceURI;
+        if ($namespaceUri !== '') {
+            $namespaces = ['http://www.w3.org/2000/svg' => 'svg', 'http://www.w3.org/1998/Math/MathML' => 'math'];
+
+            return $namespaces[$namespaceUri] ?? 'html';
+        }
+
+        /** @phpstan-ignore property.notFound (\Dom\Element of PHP >= 8.4) */
+        $name = $element->localName;
+
+        /** @phpstan-ignore property.notFound, property.notFound (\Dom\Element of PHP >= 8.4) */
+        $isInAnnotation = $parentNamespace === 'math' && $element->parentNode->localName === 'annotation-xml';
+
+        // these two stay MathML in the text elements of MathML, e.g. in "<mi>"
+        $isMathMlOnly = $parentNamespace === 'math' && !$isInAnnotation && ($name === 'mglyph' || $name === 'malignmark');
+
+        if ($isInHtmlContent && !$isMathMlOnly) {
+            return $name === 'svg' || $name === 'math' ? $name : 'html';
+        }
+
+        return $isInAnnotation && $name === 'svg' ? 'svg' : $parentNamespace;
+    }
+
+    /**
+     * Check if an SVG / MathML element contains HTML content.
+     *
+     * @param object $element   <p>A "\Dom\Element" of PHP >= 8.4.</p>
+     * @param string $namespace
+     *
+     * @return bool
+     */
+    private static function isHtmlIntegrationPoint($element, string $namespace): bool
+    {
+        /** @phpstan-ignore property.notFound (\Dom\Element of PHP >= 8.4) */
+        $name = $element->localName;
+
+        if ($namespace === 'svg') {
+            return \in_array($name, ['foreignObject', 'desc', 'title'], true);
+        }
+
+        if ($name === 'annotation-xml') {
+            /** @phpstan-ignore method.notFound (\Dom\Element of PHP >= 8.4) */
+            $encoding = \strtolower((string) $element->getAttribute('encoding'));
+
+            return $encoding === 'text/html' || $encoding === 'application/xhtml+xml';
+        }
+
+        return \in_array($name, ['mi', 'mo', 'mn', 'ms', 'mtext'], true);
     }
 
     /**
