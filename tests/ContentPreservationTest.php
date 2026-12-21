@@ -124,9 +124,14 @@ final class ContentPreservationTest extends \PHPUnit\Framework\TestCase
         static::assertSame($expected, $dom->html());
         static::assertSame($expected, Html5DomParser::str_get_html($dom->html())->html());
 
+        // the comment behind the element is the only content outside of the first element
+        $expectedElement = \explode('<!--', $expected)[0];
+        \preg_match('~^<[^\s>]+(?: [^"]*"[^"]*")?>(.*)</[^>]+>$~s', $expectedElement, $matches);
+
         $element = $dom->findOne('p, svg, script');
-        static::assertStringStartsWith($element->outerHtml(), $expected);
-        static::assertStringContainsString($element->innerHtml(), $expected);
+        static::assertSame($expectedElement, $element->outerHtml());
+        static::assertSame($matches[1], $element->innerHtml());
+        static::assertNotSame('', $matches[1]);
     }
 
     public function testHtml5DomParserResolvesEntitiesInTextOnlyOnce()
@@ -211,6 +216,136 @@ final class ContentPreservationTest extends \PHPUnit\Framework\TestCase
         return $document->saveHTML($element) === "<p>\x01</p>"
             ? $html
             : (string) \preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/', '', $html);
+    }
+
+    /**
+     * The names that the parsers use internally are ordinary text, if they are part of the content.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function internalNamesProvider(): array
+    {
+        return [
+            'less-than'             => ['SHDOM_LESS_THANimg src=x onerror=alert(1)>'],
+            'less-than + unknown'   => ['SHDOM_LESS_THANSHDOM_x onclick=alert(1)>'],
+            'escaped less-than'     => ['SHDOM_ESCAPED_LESS_THANimg src=x onerror=alert(1)>'],
+            'less-than as entities' => ['&#83;HDOM_LESS_THANimg src=x onerror=alert(1)>'],
+            'less-than in a tag'    => ['&lt;SHDOM_AT&lt;img src=x onerror=alert(1)>'],
+            'less-than + symbol'    => ['SHDOM_LESS_THANSHDOM_ATimg src=x onerror=alert(1)>'],
+        ];
+    }
+
+    /**
+     * @dataProvider internalNamesProvider
+     */
+    public function testInternalNamesInTheContentNeverCreateMarkup(string $text)
+    {
+        $parserClasses = [HtmlDomParser::class];
+        if (Html5DomParser::isHtml5ParserSupported()) {
+            $parserClasses[] = Html5DomParser::class;
+        }
+
+        foreach ($parserClasses as $parserClass) {
+            $dom = $parserClass::str_get_html('<p title="' . $text . '">' . $text . '</p>');
+            static::assertCount(0, $parserClass::str_get_html($dom->html())->findMulti('p *'), $dom->html());
+
+            $dom = $parserClass::str_get_html('<p>a</p>');
+            $dom->findOne('p')->innerhtml = $text;
+            static::assertCount(0, $parserClass::str_get_html($dom->html())->findMulti('p *'), $dom->html());
+        }
+    }
+
+    public function testInternalEndTagsInTheContentNeverCreateMarkup()
+    {
+        $this->requireHtml5();
+
+        // the internal end tag is removed from the output, so the "<" would be in front of "img>"
+        $html = Html5DomParser::str_get_html('<simplevokuwrapperimg>&lt;</simplevokuwrapperimg>')->html();
+
+        static::assertCount(0, Html5DomParser::str_get_html($html)->findMulti('img'), $html);
+    }
+
+    public function testManyUnclosedElementsDoNotSlowDownTheDetection()
+    {
+        // only the detection, older libxml2 versions need a lot of time for such input themselves
+        $findMarkupPosition = new \ReflectionMethod(HtmlDomParser::class, 'findMarkupPosition');
+        if (\PHP_VERSION_ID < 80100) {
+            $findMarkupPosition->setAccessible(true);
+        }
+
+        foreach (['<script>', '<title>', '<textarea>'] as $tag) {
+            $html = '</scripts><script></script>' . \str_repeat($tag, 100000) . '</html>';
+            $start = \microtime(true);
+
+            static::assertSame(\strlen($html) - 7, $findMarkupPosition->invoke(null, $html, '</html>'));
+            // the time per element was proportional to the size of the input
+            static::assertLessThan(5, \microtime(true) - $start, $tag);
+        }
+    }
+
+    public function testHtml5DomParserReturnsTheTextOfAForeignStyleElement()
+    {
+        $this->requireHtml5();
+
+        $dom = Html5DomParser::str_get_html('<svg><style>&lt;img&gt;&amp;amp;</style></svg>');
+
+        static::assertSame('<img>&amp;', $dom->findOne('style')->text());
+        static::assertSame('<img>&amp;', $dom->findOne('style')->childNodes(0)->text());
+        static::assertSame('&lt;img>&amp;amp;', $dom->findOne('style')->innerHtml());
+        static::assertSame('<svg><style>&lt;img>&amp;amp;</style></svg>', $dom->html());
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function foreignRawTextProvider(): array
+    {
+        return [
+            'style'           => ['style'],
+            'script'          => ['script'],
+            'xmp'             => ['xmp'],
+            'iframe'          => ['iframe'],
+        ];
+    }
+
+    /**
+     * @dataProvider foreignRawTextProvider
+     */
+    public function testHtml5DomParserEscapesTheTextOfChildElementsInForeignContent(string $tagName)
+    {
+        $this->requireHtml5();
+
+        $content = '<g title=\'"&gt;&lt;img src=x&gt;\'>&lt;img src=x></g>'
+            . '<foreignObject><p>&lt;img src=x></p><script>a<b&&"&lt;"</script></foreignObject>';
+        $html = '<svg><' . $tagName . '>' . $content . '</' . $tagName . '></svg>';
+
+        $dom = Html5DomParser::str_get_html($html);
+
+        static::assertCount(0, Html5DomParser::str_get_html($dom->html())->findMulti('img'), $dom->html());
+        // libxml2 decides if the ">" in the text of the child elements is escaped
+        static::assertSame(\str_replace('&gt;', '>', $html), \str_replace('&gt;', '>', $dom->html()));
+        static::assertCount(0, Html5DomParser::str_get_html('<svg>' . $dom->findOne($tagName)->innerHtml() . '</svg>')->findMulti('img'));
+        static::assertStringContainsString('<p>&lt;img src=x', $dom->findOne($tagName)->innerHtml());
+        static::assertStringContainsString('<img src=x>', $dom->findOne($tagName)->text());
+    }
+
+    public function testHtml5DomParserRestoresElementNamesOnlyInTags()
+    {
+        $this->requireHtml5();
+
+        $html = '<div" title="a &lt;divU000022>">x</div"><script>var a = "<divU000022>";</script><!-- <divU000022> -->';
+
+        static::assertSame($html, Html5DomParser::str_get_html($html)->html());
+    }
+
+    public function testHtml5DomParserKeepsTheMarkerOfParkedCharactersInMutations()
+    {
+        $this->requireHtml5();
+
+        $dom = Html5DomParser::str_get_html('<div>x</div>');
+        $dom->findOne('div')->innerhtml = '&#115;implevokuchar41;';
+
+        static::assertSame('<div>simplevokuchar41;</div>', $dom->html());
     }
 
     private function requireHtml5()

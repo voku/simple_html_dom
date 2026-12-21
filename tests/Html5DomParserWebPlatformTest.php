@@ -90,7 +90,7 @@ final class Html5DomParserWebPlatformTest extends \PHPUnit\Framework\TestCase
      */
     private static function readInputs(string $file): array
     {
-        \preg_match_all('/(?:\A|\n\n)#data\n(.*?)\n?#errors\n/s', (string) \file_get_contents($file), $matches);
+        \preg_match_all('/^#data\n(.*?)\n?#errors\n/ms', (string) \file_get_contents($file), $matches);
 
         return \array_filter($matches[1], static function (string $html): bool {
             return $html !== '';

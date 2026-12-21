@@ -150,7 +150,7 @@ class Html5DomParser extends HtmlDomParser
             $replace[] = self::$domReplaceHelper['tmp'][$index];
         }
 
-        return self::protectLessThanBeforePlaceholder(\str_replace($search, $replace, $html));
+        return \str_replace($search, $replace, self::protectLessThanBeforeSymbols($html, ['%']));
     }
 
     /**
@@ -235,55 +235,60 @@ class Html5DomParser extends HtmlDomParser
      */
     public function restorePublicAttributeNamesInHtml(string $html): string
     {
-        if ($this->invalidAttributeNameDomToPublic !== []) {
-            $html = $this->restoreInvalidAttributeNamesInHtml($html);
+        if ($this->invalidAttributeNameDomToPublic === [] && $this->invalidElementNameDomToPublic === []) {
+            return $html;
         }
 
-        foreach ($this->invalidElementNameDomToPublic as $helper => $publicName) {
-            $html = (string) \preg_replace_callback(
-                '~(?<=<|</)' . \preg_quote($helper, '~') . '(?=[\s/>])~',
-                static function () use ($publicName): string {
-                    return $publicName;
-                },
-                $html
-            );
-        }
-
-        return $html;
-    }
-
-    /**
-     * @param string $html
-     *
-     * @return string
-     */
-    private function restoreInvalidAttributeNamesInHtml(string $html): string
-    {
+        // Only names in real tags: a comment, a script or an attribute value may mention them.
         $restored = \preg_replace_callback(
-            '/<[A-Za-z][A-Za-z0-9:-]*(?:"[^"]*"|\'[^\']*\'|[^>"\'])*>/s',
+            '~<!--(?:[^-]++|-(?!->))*+(?:-->|\z)'
+            . '|(<(' . \implode('|', self::RAW_TEXT_ELEMENTS) . ')\b' . self::TAG_REST_PATTERN . ')((?:[^<]++|<(?!/\2\b))*+)'
+            . '|</?[a-z]' . self::TAG_REST_PATTERN . '~i',
             function (array $matches): string {
-                $tag = $matches[0];
-
-                foreach ($this->invalidAttributeNameDomToPublic as $helper => $publicName) {
-                    $pattern = '/(?:"[^"]*"|\'[^\']*\')(*SKIP)(*F)|(?<=\\s)'
-                        . \preg_quote($helper, '/')
-                        . '(?=\\s*=)/i';
-
-                    $tag = (string) \preg_replace_callback(
-                        $pattern,
-                        static function () use ($publicName): string {
-                            return $publicName;
-                        },
-                        $tag
-                    );
+                if (isset($matches[1])) {
+                    return $this->restoreInvalidNamesInTag($matches[1]) . $matches[3];
                 }
 
-                return $tag;
+                return \strpos($matches[0], '<!--') === 0 ? $matches[0] : $this->restoreInvalidNamesInTag($matches[0]);
             },
             $html
         );
 
-        return $restored === null ? $html : $restored;
+        return $restored ?? $html;
+    }
+
+    /**
+     * @param string $tag <p>A single start or end tag.</p>
+     *
+     * @return string
+     */
+    private function restoreInvalidNamesInTag(string $tag): string
+    {
+        foreach ($this->invalidAttributeNameDomToPublic as $helper => $publicName) {
+            if (\stripos($tag, $helper) === false) {
+                continue;
+            }
+
+            $tag = (string) \preg_replace_callback(
+                '/(?:"[^"]*"|\'[^\']*\')(*SKIP)(*F)|(?<=\s)' . \preg_quote($helper, '/') . '(?=\s*=)/i',
+                static function () use ($publicName): string {
+                    return $publicName;
+                },
+                $tag
+            );
+        }
+
+        if ($this->invalidElementNameDomToPublic === []) {
+            return $tag;
+        }
+
+        return (string) \preg_replace_callback(
+            '~^(</?)([^\s/>]+)~',
+            function (array $matches): string {
+                return $matches[1] . ($this->invalidElementNameDomToPublic[$matches[2]] ?? $matches[2]);
+            },
+            $tag
+        );
     }
 
     /**
@@ -323,8 +328,7 @@ class Html5DomParser extends HtmlDomParser
             return null;
         }
 
-        $token = self::createBridgeToken($html);
-        [$xml, $xmlnsHelper] = $this->serializeHtml5Fragment($contextNode, $html, $token);
+        [$xml, $xmlnsHelper, $token] = $this->serializeHtml5Fragment($contextNode, $html);
 
         return $this->bridgeHtml5Fragment($xml, $xmlnsHelper, $token, $targetDocument);
     }
@@ -347,11 +351,11 @@ class Html5DomParser extends HtmlDomParser
      *
      * @param \DOMElement $contextNode
      * @param string      $html
-     * @param string      $token
      *
-     * @return array{0: string, 1: string|null}
+     * @return array{0: string, 1: string|null, 2: string} <p>The XML, the placeholder of "xmlns"
+     *                                                     and the marker of parked characters.</p>
      */
-    private function serializeHtml5Fragment(\DOMElement $contextNode, string $html, string $token): array
+    private function serializeHtml5Fragment(\DOMElement $contextNode, string $html): array
     {
         /** @phpstan-ignore class.notFound (PHP >= 8.4 only, guarded by isHtml5ParserSupported()) */
         $html5Document = \Dom\HTMLDocument::createEmpty($this->getEncoding());
@@ -362,6 +366,10 @@ class Html5DomParser extends HtmlDomParser
 
         /** @phpstan-ignore property.notFound (Dom\\Element::innerHTML of PHP >= 8.4) */
         $context->innerHTML = $html;
+
+        // the parsed content counts too, an entity may resolve to a part of the marker
+        /** @phpstan-ignore property.notFound (Dom\\Element::innerHTML of PHP >= 8.4) */
+        $token = self::createBridgeToken($html . $context->innerHTML);
 
         $xmlnsHelper = \stripos($html, 'xmlns') !== false
             ? $this->parkXmlnsAttributes($html5Document)
@@ -390,7 +398,7 @@ class Html5DomParser extends HtmlDomParser
             $xml .= \str_replace(' xmlns="http://www.w3.org/1999/xhtml"', '', $serialized);
         }
 
-        return [$xml, $xmlnsHelper];
+        return [$xml, $xmlnsHelper, $token];
     }
 
     /**
@@ -846,20 +854,28 @@ class Html5DomParser extends HtmlDomParser
         };
 
         // the closest ancestor that switches between HTML and foreign content decides
-        $query = '//*[' . $local(...self::RAW_TEXT_ELEMENTS) . ']'
-            . '[ancestor::*['
+        $isForeign = 'ancestor::*['
             . $local('svg', 'math', 'foreignObject', 'desc', 'title', 'mi', 'mo', 'mn', 'ms', 'mtext')
             . ' or (local-name() = "annotation-xml" and @encoding)'
-            . '][1][' . $local('svg', 'math') . ']]/text()';
+            . '][1][' . $local('svg', 'math') . ']';
+        $isRawText = $local(...self::RAW_TEXT_ELEMENTS);
+
+        // The serializer does not escape the text of child elements either. Only an HTML "<script>"
+        // etc. in there, inside of a "<foreignObject>", really has raw text.
+        $query = '//*[' . $isRawText . '][' . $isForeign . ']'
+            . '//text()[not(parent::*[' . $isRawText . '][not(' . $isForeign . ')])]';
 
         /** @phpstan-ignore class.notFound, argument.type (PHP >= 8.4 only, guarded by isHtml5ParserSupported()) */
         $xPath = new \Dom\XPath($html5Document);
-        $ampersand = self::$domReplaceHelper['tmp'][0];
 
         /** @phpstan-ignore class.notFound (\Dom\XPath of PHP >= 8.4) */
         foreach ($xPath->query($query) as $text) {
             /** @phpstan-ignore property.notFound, property.notFound (\Dom\Text of PHP >= 8.4) */
-            $text->data = \str_replace(['&', '<'], [$ampersand . 'amp;', $ampersand . 'lt;'], $text->data);
+            $text->data = \str_replace(
+                \array_keys(self::$domEscapedTextHelper),
+                \array_values(self::$domEscapedTextHelper),
+                $text->data
+            );
         }
     }
 

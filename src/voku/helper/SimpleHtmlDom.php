@@ -566,7 +566,9 @@ class SimpleHtmlDom extends AbstractSimpleHtmlDom implements \IteratorAggregate,
         $node = $this->node();
 
         if ($node instanceof \DOMCharacterData) {
-            return HtmlDomParser::putReplacedBackToPreserveHtmlEntities($node->nodeValue ?? '');
+            return HtmlDomParser::putReplacedBackToPreserveHtmlEntities(
+                HtmlDomParser::restoreEscapedText($node->nodeValue ?? '')
+            );
         }
 
         return $this->getHtmlDomParser()->fixTextOutput($node->textContent);

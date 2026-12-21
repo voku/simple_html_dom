@@ -520,14 +520,18 @@ EOD;
         $xmlParser = new XmlDomParser();
         $xmlParser->reportXmlErrorsAsException();
 
+        $message = '';
+
         try {
             $xmlParser->loadXml('<a><b></a>');
-            static::fail('The document is invalid.');
         } catch (\InvalidArgumentException $e) {
-            static::assertStringContainsString('XML-Errors', $e->getMessage());
+            $message = $e->getMessage();
+        } finally {
+            $internalErrorsAfterwards = \libxml_use_internal_errors($internalErrors);
         }
 
-        static::assertFalse(\libxml_use_internal_errors($internalErrors));
+        static::assertStringContainsString('XML-Errors', $message);
+        static::assertFalse($internalErrorsAfterwards);
 
         // PHP < 8: a disabled entity loader stops libxml from opening any file
         static::assertTrue((new \DOMDocument())->load(__DIR__ . '/fixtures/test_xml_replace_expected.xml'));
