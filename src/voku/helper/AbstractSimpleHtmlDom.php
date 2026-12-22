@@ -33,6 +33,17 @@ abstract class AbstractSimpleHtmlDom
     ];
 
     /**
+     * The properties of a DOMNode that set its text.
+     *
+     * @var string[]
+     */
+    private static $textDomNodes = [
+        'nodeValue',
+        'textContent',
+        'data',
+    ];
+
+    /**
      * @var \DOMElement|\DOMNode|null
      */
     protected $node;
@@ -102,7 +113,9 @@ abstract class AbstractSimpleHtmlDom
             default:
                 if ($this->node && \property_exists($this->node, $nameOrig)) {
                     if (\is_string($this->node->{$nameOrig})) {
-                        return HtmlDomParser::putReplacedBackToPreserveHtmlEntities($this->node->{$nameOrig});
+                        return HtmlDomParser::putReplacedBackToPreserveHtmlEntities(
+                            HtmlDomParser::restoreEscapedText($this->node->{$nameOrig})
+                        );
                     }
 
                     return $this->node->{$nameOrig};
@@ -190,6 +203,10 @@ abstract class AbstractSimpleHtmlDom
                     }
 
                     if ($value !== null) {
+                        if (\in_array($nameOrig, self::$textDomNodes, true)) {
+                            $value = $this->protectText((string) $value, $this->node);
+                        }
+
                         $this->node->{$nameOrig} = $value;
                         return;
                     }
@@ -244,6 +261,19 @@ abstract class AbstractSimpleHtmlDom
     abstract protected function replaceChildWithString(string $string, bool $putBrokenReplacedBack = true): SimpleHtmlDomInterface;
 
     abstract protected function replaceNodeWithString(string $string): SimpleHtmlDomInterface;
+
+    /**
+     * Protect a text that is about to be written into a node, so that it is still text in the output.
+     *
+     * @param string        $text
+     * @param \DOMNode|null $node <p>The node with the text, or the parent of a new text node.</p>
+     *
+     * @return string
+     */
+    protected function protectText(string $text, ?\DOMNode $node): string
+    {
+        return (new HtmlDomParser())->protectTextForNode($text, $node);
+    }
 
     /**
      * @param string $string

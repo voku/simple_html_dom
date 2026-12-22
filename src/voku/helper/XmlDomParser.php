@@ -738,7 +738,7 @@ class XmlDomParser extends AbstractDomParser
                     $oldText = self::putReplacedBackToPreserveHtmlEntities($child->wholeText);
                     $newText = $callback($oldText);
                     if ($domNode->ownerDocument) {
-                        $newTextNode = $domNode->ownerDocument->createTextNode(self::replaceToPreserveHtmlEntities($newText));
+                        $newTextNode = $domNode->ownerDocument->createTextNode(self::maskEntities($newText));
                         $domNode->replaceChild($newTextNode, $child);
                     }
                 } else {

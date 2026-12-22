@@ -275,7 +275,7 @@ class SimpleXmlDom extends AbstractSimpleXmlDom implements \IteratorAggregate, S
 
         $ownerDocument = $node->ownerDocument;
         if ($ownerDocument) {
-            $newElement = $ownerDocument->createTextNode($string);
+            $newElement = $ownerDocument->createTextNode(XmlDomParser::maskEntities($string));
             $newNode = $ownerDocument->importNode($newElement, true);
             if ($node->parentNode !== null) {
                 $node->parentNode->replaceChild($newNode, $node);
@@ -330,7 +330,7 @@ class SimpleXmlDom extends AbstractSimpleXmlDom implements \IteratorAggregate, S
             return XmlDomParser::putReplacedBackToPreserveHtmlEntities($node->nodeValue ?? '');
         }
 
-        return $this->getXmlDomParser()->fixHtmlOutput($node->textContent);
+        return $this->getXmlDomParser()->fixTextOutput($node->textContent);
     }
 
     /**
@@ -803,7 +803,7 @@ class SimpleXmlDom extends AbstractSimpleXmlDom implements \IteratorAggregate, S
             }
 
             if ($node->nodeName === 'textarea') {
-                return $node->nodeValue;
+                return XmlDomParser::putReplacedBackToPreserveHtmlEntities($node->nodeValue ?? '');
             }
         } else {
             /** @noinspection NestedPositiveIfStatementsInspection */
@@ -832,7 +832,7 @@ class SimpleXmlDom extends AbstractSimpleXmlDom implements \IteratorAggregate, S
                 /** @noinspection UnusedFunctionResultInspection */
                 $this->setAttribute('value', $value);
             } elseif ($node->nodeName === 'textarea' && \is_string($value)) {
-                $node->nodeValue = $value;
+                $node->nodeValue = XmlDomParser::maskEntities($value);
             }
         }
 
