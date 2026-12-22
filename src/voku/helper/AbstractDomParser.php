@@ -449,25 +449,16 @@ abstract class AbstractDomParser implements DomParserInterface
      */
     protected function decodeHtmlEntity(string $content, bool $multiDecodeNewHtmlEntity): string
     {
-        if ($multiDecodeNewHtmlEntity) {
-            if (\class_exists('\voku\helper\UTF8')) {
-                $content = UTF8::rawurldecode($content, true);
-            } else {
-                do {
-                    $content_compare = $content;
+        do {
+            $content_compare = $content;
 
-                    $content = \rawurldecode(
-                        \html_entity_decode(
-                            $content,
-                            \ENT_QUOTES | \ENT_HTML5
-                        )
-                    );
-                } while ($content_compare !== $content);
-            }
-        } else {
-            /** @noinspection NestedPositiveIfStatementsInspection */
             if (\class_exists('\voku\helper\UTF8')) {
+                // "UTF8::rawurldecode()" also decodes the escapes of JavaScript / JSON ("\uXXXX", "%uXXXX"), but
+                // they are only text in HTML, and a decoded "<" would be live markup. The null byte hides them
+                // from the decoder and is not ambiguous, because a document cannot contain one.
+                $content = \str_replace(['\u', '%u'], ["\\\0u", "%\0u"], $content);
                 $content = UTF8::rawurldecode($content, false);
+                $content = \str_replace(["\\\0u", "%\0u"], ['\u', '%u'], $content);
             } else {
                 $content = \rawurldecode(
                     \html_entity_decode(
@@ -476,7 +467,7 @@ abstract class AbstractDomParser implements DomParserInterface
                     )
                 );
             }
-        }
+        } while ($multiDecodeNewHtmlEntity && $content_compare !== $content);
 
         return $content;
     }
