@@ -375,6 +375,7 @@ class HtmlDomParser extends AbstractDomParser
         }
 
         $this->resetDynamicDomHelpers();
+        $this->startPlaceholders();
 
         // Remove content before <!DOCTYPE.*> because otherwise the DOMDocument can not handle the input.
         $isDOMDocumentCreatedWithDoctype = false;

@@ -103,11 +103,12 @@ abstract class AbstractDomParser implements DomParserInterface
     protected $dynamicDomBrokenReplaceHelperKeys = [];
 
     /**
-     * The original content of the placeholders in the HTML that is about to be parsed.
+     * The original content of the placeholders in the HTML that is about to be parsed, or NULL
+     * if there is no document to move it into.
      *
-     * @var array<string, string>
+     * @var array<string, string>|null
      */
-    private $placeholders = [];
+    private $placeholders;
 
     /**
      * Signs the content in the document, so that a text of the input can not be taken for it.
@@ -125,8 +126,17 @@ abstract class AbstractDomParser implements DomParserInterface
     private static $placeholderPrefix = '';
 
     /**
-     * Replace content that the parser would break by a short placeholder, until
-     * "movePlaceholderContentIntoDocument()" is called.
+     * Use short placeholders until "movePlaceholderContentIntoDocument()" is called.
+     *
+     * @return void
+     */
+    protected function startPlaceholders()
+    {
+        $this->placeholders = [];
+    }
+
+    /**
+     * Replace content that the parser would break.
      *
      * @param string $original
      *
@@ -134,6 +144,10 @@ abstract class AbstractDomParser implements DomParserInterface
      */
     protected function createPlaceholder(string $original): string
     {
+        if ($this->placeholders === null) {
+            return self::signPlaceholderContent($original);
+        }
+
         // the content can already have placeholders, e.g. for broken HTML in a script
         $original = \strtr($original, $this->placeholders);
 
@@ -155,8 +169,8 @@ abstract class AbstractDomParser implements DomParserInterface
     protected function movePlaceholderContentIntoDocument(\DOMDocument $document)
     {
         $placeholders = $this->placeholders;
-        $this->placeholders = [];
-        if ($placeholders === []) {
+        $this->placeholders = null;
+        if ($placeholders === null || $placeholders === []) {
             return;
         }
 
