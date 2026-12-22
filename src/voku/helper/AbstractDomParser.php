@@ -168,9 +168,9 @@ abstract class AbstractDomParser implements DomParserInterface
      */
     protected function movePlaceholderContentIntoDocument(\DOMDocument $document)
     {
-        $placeholders = $this->placeholders;
+        $placeholders = $this->placeholders ?? [];
         $this->placeholders = null;
-        if ($placeholders === null || $placeholders === []) {
+        if ($placeholders === []) {
             return;
         }
 
