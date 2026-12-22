@@ -183,6 +183,28 @@ final class PlaceholderTest extends \PHPUnit\Framework\TestCase
     /**
      * @dataProvider parserProvider
      */
+    public function testTemplateScriptInACopyOfADocument(string $class)
+    {
+        $dom = new $class(self::HTML);
+        $copy = new $class($dom->getDocument());
+
+        static::assertSame($dom->findOne('script')->outerHtml(), $copy->findOne('script')->outerHtml());
+        static::assertSame('<% if (a) { %><b>x</b><% } %>', $copy->findOne('script')->innerHtml());
+    }
+
+    public function testBigTemplateScriptInACopyOfADocument()
+    {
+        // the signed content is too long for libxml, the content itself is not
+        $html = '<div><script type="text/html"><% a %>' . \str_repeat('<b>x</b>', 1000000) . '</script><p>after</p></div>';
+        $dom = new HtmlDomParser($html);
+        $copy = new HtmlDomParser($dom->getDocument());
+
+        static::assertSame(\sha1($html), \sha1(\trim($copy->html())));
+    }
+
+    /**
+     * @dataProvider parserProvider
+     */
     public function testEndTagOfAScriptWithWhitespace(string $class)
     {
         foreach (['</script >', "</SCRIPT\n>", '</script/>', '</script a="b">'] as $endTag) {
