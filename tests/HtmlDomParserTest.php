@@ -3079,7 +3079,7 @@ HTML;
             $html = '<p>start</p><script type="text/html">' . $templateLogic . $content . '</script><p>end</p>';
 
             // compare the hash, because the output of a failure would be too big
-            static::assertSame(\md5($html), \md5(HtmlDomParser::str_get_html($html)->html()), $templateLogic);
+            static::assertSame(\hash('sha256', $html), \hash('sha256', HtmlDomParser::str_get_html($html)->html()), $templateLogic);
         }
     }
 }

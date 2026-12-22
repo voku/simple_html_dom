@@ -149,6 +149,29 @@ class Html5DomParserCompatibilityTest extends \PHPUnit\Framework\TestCase
         return null;
     }
 
+    public function testBigTemplateScript()
+    {
+        $html = '<script type="text/html"><% if %>' . \str_repeat('<b>1 &lt; 2</b> ', 80000) . '</script><p>end</p>';
+
+        // compare the hash, because the output of a failure would be too big
+        static::assertSame(\hash('sha256', $html), \hash('sha256', Html5DomParser::str_get_html($html)->html()));
+    }
+
+    public function testScriptWithEndOfTagInAnAttributeValue()
+    {
+        // "<" is escaped in attribute values, and a script cannot be self-closing in HTML5
+        $tests = [
+            '<script data-x="a > b">if (a < b) {}</script><p>end</p>' => '<script data-x="a > b">if (a < b) {}</script><p>end</p>',
+            '<script data-x="</script>">if (a < b) {}</script><p>end</p>' => '<script data-x="&lt;/script>">if (a < b) {}</script><p>end</p>',
+            '<script type="text/html" data-x="a > b"><% if %><b>x</b></script><p>end</p>' => '<script type="text/html" data-x="a > b"><% if %><b>x</b></script><p>end</p>',
+            '<script data-x="a > b" src="a.js" /><p>end</p>' => '<script data-x="a > b" src="a.js"><p>end</p></script>',
+        ];
+
+        foreach ($tests as $html => $expected) {
+            static::assertSame($expected, Html5DomParser::str_get_html($html)->html());
+        }
+    }
+
     public function testConstructWithInvalidArgument()
     {
         $this->expectException(\TypeError::class);
@@ -3225,28 +3248,5 @@ HTML;
         $htmlExpected = '<div class="services" data-foo="bar"></div><div class="services last-item" data-foo="bar"></div><div class="services active" data-foo="bar"></div>';
 
         static::assertSame($htmlExpected, $htmlResult);
-    }
-
-    public function testScriptWithEndOfTagInAnAttributeValue()
-    {
-        // "<" is escaped in attribute values, and a script cannot be self-closing in HTML5
-        $tests = [
-            '<script data-x="a > b">if (a < b) {}</script><p>end</p>' => '<script data-x="a > b">if (a < b) {}</script><p>end</p>',
-            '<script data-x="</script>">if (a < b) {}</script><p>end</p>' => '<script data-x="&lt;/script>">if (a < b) {}</script><p>end</p>',
-            '<script type="text/html" data-x="a > b"><% if %><b>x</b></script><p>end</p>' => '<script type="text/html" data-x="a > b"><% if %><b>x</b></script><p>end</p>',
-            '<script data-x="a > b" src="a.js" /><p>end</p>' => '<script data-x="a > b" src="a.js"><p>end</p></script>',
-        ];
-
-        foreach ($tests as $html => $expected) {
-            static::assertSame($expected, Html5DomParser::str_get_html($html)->html());
-        }
-    }
-
-    public function testBigTemplateScript()
-    {
-        $html = '<script type="text/html"><% if %>' . \str_repeat('<b>1 &lt; 2</b> ', 80000) . '</script><p>end</p>';
-
-        // compare the hash, because the output of a failure would be too big
-        static::assertSame(\md5($html), \md5(Html5DomParser::str_get_html($html)->html()));
     }
 }
