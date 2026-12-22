@@ -490,6 +490,14 @@ class SimpleHtmlDom extends AbstractSimpleHtmlDom implements \IteratorAggregate,
     }
 
     /**
+     * {@inheritdoc}
+     */
+    protected function protectText(string $text, ?\DOMNode $node): string
+    {
+        return ($this->queryHtmlDomParser ?? new HtmlDomParser())->protectTextForNode($text, $node);
+    }
+
+    /**
      * Replace this node with text
      *
      * @param string $string
@@ -511,7 +519,7 @@ class SimpleHtmlDom extends AbstractSimpleHtmlDom implements \IteratorAggregate,
 
         $ownerDocument = $node->ownerDocument;
         if ($ownerDocument) {
-            $newElement = $ownerDocument->createTextNode($string);
+            $newElement = $ownerDocument->createTextNode($this->protectText($string, $node->parentNode));
             $newNode = $ownerDocument->importNode($newElement, true);
             if ($node->parentNode !== null) {
                 $node->parentNode->replaceChild($newNode, $node);
@@ -1038,7 +1046,9 @@ class SimpleHtmlDom extends AbstractSimpleHtmlDom implements \IteratorAggregate,
             }
 
             if ($node->nodeName === 'textarea') {
-                return $node->nodeValue;
+                return HtmlDomParser::putReplacedBackToPreserveHtmlEntities(
+                    HtmlDomParser::restoreEscapedText($node->nodeValue ?? '')
+                );
             }
         } else {
             /** @noinspection NestedPositiveIfStatementsInspection */
@@ -1067,7 +1077,7 @@ class SimpleHtmlDom extends AbstractSimpleHtmlDom implements \IteratorAggregate,
                 /** @noinspection UnusedFunctionResultInspection */
                 $this->setAttribute('value', $value);
             } elseif ($node->nodeName === 'textarea' && \is_string($value)) {
-                $node->nodeValue = $value;
+                $node->nodeValue = $this->protectText($value, $node);
             }
         }
 

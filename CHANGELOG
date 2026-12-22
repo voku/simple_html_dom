@@ -1,7 +1,10 @@
 [PHP Simple HTML Dom - upcoming]
-1: SECURITY: with "voku/portable-utf8" installed, "HtmlDomParser" / "XmlDomParser" -> html(), innerHtml(), text(), etc. no longer decode the escapes of JavaScript / JSON ("\u0041" in a script, a text or an attribute came back as "A", also "%u0041" in a text that was set via the DOM node), because the decoded characters could become markup; the output is now the same as without the package ("Html5DomParser" was only affected via "html(true)")
+1: SECURITY: with "voku/portable-utf8" installed, "HtmlDomParser" / "XmlDomParser" -> html(), innerHtml(), text(), etc. no longer decode the escapes of JavaScript / JSON ("\u0041" in a script, a text or an attribute came back as "A", also "%u0041" in a text that was set via the DOM node), because the decoded characters could become markup; the output is now the same as without the package ("Html5DomParser" was only affected via html(true), innerHtml(true) and text(true))
 2: "HtmlDomParser" -> with "voku/portable-utf8" installed, "innerhtml" / "outerhtml" accept HTML with such an escape, it was an exception ("Not valid HTML fragment!")
-3: CI: run the tests for these escapes also with "voku/portable-utf8"
+3: SECURITY: "HtmlDomParser" / "XmlDomParser" -> a text that is set via "plaintext", "nodeValue", "textContent", "data" (of a text node), "val()" (of a textarea) or "replaceTextWithCallback()" is text and no longer markup: "$element->plaintext = '<b>x</b>'" is written as "&lt;b>x&lt;/b>", and entities and percent-encoded characters stay as they are, they were decoded (with "voku/portable-utf8" installed, this also happened to an already escaped text, e.g. to a copied "plaintext"). Use "innerhtml" or "outerhtml" to set HTML; "Html5DomParser" already did this
+4: "HtmlDomParser" / "XmlDomParser" -> fix data loss: "&" in a "nodeValue" removed the text behind it
+5: "val()" of a textarea and (in XML) "nodeValue", "textContent", etc. no longer return internal placeholders ("SHDOM_AMP")
+6: CI: run the tests for these escapes and for these texts also with "voku/portable-utf8"
 
 [PHP Simple HTML Dom v5.1.7 - 2026-12-22]
 1: "HtmlDomParser" / "XmlDomParser" -> documents with thousands of absolute links are parsed much faster (4,000 links: about 10 ms instead of 500 ms)

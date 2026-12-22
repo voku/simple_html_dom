@@ -841,21 +841,36 @@ class HtmlDomParser extends AbstractDomParser
     }
 
     /**
-     * Get the plain text of a text that has to be escaped in HTML, see "$domEscapedTextHelper".
+     * Protect a text that is about to be written into a node, see "replaceToPreserveText()".
      *
-     * @param string $text
+     * @param string        $text
+     * @param \DOMNode|null $node <p>The node with the text, or the parent of a new text node.</p>
      *
      * @return string
      *
      * @internal
      */
-    public static function restoreEscapedText(string $text): string
+    public function protectTextForNode(string $text, ?\DOMNode $node): string
     {
-        return \str_replace(
-            \array_values(self::$domEscapedTextHelper),
-            \array_keys(self::$domEscapedTextHelper),
-            $text
-        );
+        // here the output keeps text escaped, see "decodeHtml5Entities()"
+        if ($this->entitiesResolvedByParser) {
+            return $text;
+        }
+
+        $element = $node instanceof \DOMText ? $node->parentNode : $node;
+        if (
+            $element instanceof \DOMElement
+            &&
+            \in_array(
+                \strtolower($element->tagName),
+                \array_merge(self::RAW_TEXT_ELEMENTS, [self::$domHtmlSpecialScriptHelper]),
+                true
+            )
+        ) {
+            return self::replaceToPreserveHtmlEntities($text);
+        }
+
+        return self::replaceToPreserveText($text, $node);
     }
 
     /**

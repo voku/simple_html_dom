@@ -208,9 +208,9 @@ final class SimpleHtmlDomTest extends \PHPUnit\Framework\TestCase
         $node = $document->getDocument()->documentElement;
         $element = new SimpleHtmlDom($node);
         $element->plaintext = $replace;
-        static::assertSame('<h1>bar</h1>', $document->outertext);
+        static::assertSame('&lt;h1>bar&lt;/h1>', $document->outertext);
         static::assertSame($replace, $document->plaintext);
-        static::assertSame('<h1>bar</h1>', $element->outertext);
+        static::assertSame('&lt;h1>bar&lt;/h1>', $element->outertext);
         static::assertSame($replace, $element->plaintext);
         $element->plaintext = '';
         static::assertSame('', $document->outertext);

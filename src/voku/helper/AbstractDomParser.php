@@ -657,7 +657,7 @@ abstract class AbstractDomParser implements DomParserInterface
      */
     public function text(bool $multiDecodeNewHtmlEntity = false): string
     {
-        return $this->fixHtmlOutput($this->document->textContent, $multiDecodeNewHtmlEntity);
+        return $this->fixHtmlOutput(self::restoreEscapedText($this->document->textContent), $multiDecodeNewHtmlEntity);
     }
 
     /**
@@ -913,6 +913,52 @@ abstract class AbstractDomParser implements DomParserInterface
         }
 
         return \str_replace(self::$domReplaceHelper['orig'], self::$domReplaceHelper['tmp'], $html);
+    }
+
+    /**
+     * Like "replaceToPreserveHtmlEntities()", but for a text that is written into the DOM: it is not
+     * HTML, so a "<" has to be escaped in the output.
+     *
+     * The entities stay as they are, because "text()" also returns the entities of the input.
+     *
+     * @param string        $text
+     * @param \DOMNode|null $node <p>The node with the text, or the parent of a new text node.</p>
+     *
+     * @return string
+     *
+     * @internal
+     */
+    public static function replaceToPreserveText(string $text, ?\DOMNode $node): string
+    {
+        // A "<" is no markup in an attribute value, and the other nodes have no entities.
+        $isLessThanAllowed = $node !== null && \in_array(
+            $node->nodeType,
+            [\XML_ATTRIBUTE_NODE, \XML_CDATA_SECTION_NODE, \XML_PI_NODE, \XML_COMMENT_NODE],
+            true
+        );
+        if (!$isLessThanAllowed) {
+            $text = \str_replace('<', self::$domEscapedTextHelper['<'], $text);
+        }
+
+        return self::replaceToPreserveHtmlEntities($text);
+    }
+
+    /**
+     * Get the plain text of a text that has to be escaped in HTML, see "$domEscapedTextHelper".
+     *
+     * @param string $text
+     *
+     * @return string
+     *
+     * @internal
+     */
+    public static function restoreEscapedText(string $text): string
+    {
+        return \str_replace(
+            \array_values(self::$domEscapedTextHelper),
+            \array_keys(self::$domEscapedTextHelper),
+            $text
+        );
     }
 
     /**
