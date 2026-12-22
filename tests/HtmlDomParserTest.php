@@ -3078,7 +3078,8 @@ HTML;
         foreach (['', '<% if %>'] as $templateLogic) {
             $html = '<p>start</p><script type="text/html">' . $templateLogic . $content . '</script><p>end</p>';
 
-            static::assertTrue($html === HtmlDomParser::str_get_html($html)->html(), $templateLogic);
+            // compare the hash, because the output of a failure would be too big
+            static::assertSame(\md5($html), \md5(HtmlDomParser::str_get_html($html)->html()), $templateLogic);
         }
     }
 }

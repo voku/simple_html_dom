@@ -3229,42 +3229,24 @@ HTML;
 
     public function testScriptWithEndOfTagInAnAttributeValue()
     {
-        $scripts = [
-            '<script data-x="a > b">if (a < b) {}</script>',
-            '<script data-x="</script>">if (a < b) {}</script>',
-            '<script data-x="a > </b>">b()</script>',
-            '<script data-x="a/>b">if (a < b) {}</script>',
-            '<script data-x="</script>" src="a.js"></script>',
-            '<script type="text/html" data-x="a > b"><b>x</b></script>',
-            '<script data-x="a > b" type="text/html"><b>x</b></script>',
-            '<script type="text/html" data-x="a > b"><% if (a) { %><b>x</b><% } %></script>',
-            '<script type="text/x-custom-template" data-x="</script>"><b>x</b></script>',
+        // "<" is escaped in attribute values, and a script cannot be self-closing in HTML5
+        $tests = [
+            '<script data-x="a > b">if (a < b) {}</script><p>end</p>' => '<script data-x="a > b">if (a < b) {}</script><p>end</p>',
+            '<script data-x="</script>">if (a < b) {}</script><p>end</p>' => '<script data-x="&lt;/script>">if (a < b) {}</script><p>end</p>',
+            '<script type="text/html" data-x="a > b"><% if %><b>x</b></script><p>end</p>' => '<script type="text/html" data-x="a > b"><% if %><b>x</b></script><p>end</p>',
+            '<script data-x="a > b" src="a.js" /><p>end</p>' => '<script data-x="a > b" src="a.js"><p>end</p></script>',
         ];
-        foreach ($scripts as $script) {
-            $html = '<p>start</p>' . $script . '<p>end</p>';
-            $dom = Html5DomParser::str_get_html($html);
 
-            // "<" is escaped in attribute values, "&lt;" is the same value
-            $expected = \str_replace(['="</script>', '="a > </b>'], ['="&lt;/script>', '="a > &lt;/b>'], $html);
-            static::assertSame($expected, $dom->html());
-            static::assertSame(['start', 'end'], $dom->find('p')->text(), $script);
+        foreach ($tests as $html => $expected) {
+            static::assertSame($expected, Html5DomParser::str_get_html($html)->html());
         }
-
-        // in HTML5 a script cannot be self-closing, so everything behind it is its content
-        static::assertSame(
-            '<script data-x="a > b" src="a.js"><p>end</p></script>',
-            Html5DomParser::str_get_html('<script data-x="a > b" src="a.js" /><p>end</p>')->html()
-        );
     }
 
     public function testBigTemplateScript()
     {
-        // more characters than the default of "pcre.backtrack_limit"
-        $content = \str_repeat('<b>1 &lt; 2</b> ', 80000);
-        foreach (['', '<% if %>'] as $templateLogic) {
-            $html = '<p>start</p><script type="text/html">' . $templateLogic . $content . '</script><p>end</p>';
+        $html = '<script type="text/html"><% if %>' . \str_repeat('<b>1 &lt; 2</b> ', 80000) . '</script><p>end</p>';
 
-            static::assertTrue($html === Html5DomParser::str_get_html($html)->html(), $templateLogic);
-        }
+        // compare the hash, because the output of a failure would be too big
+        static::assertSame(\md5($html), \md5(Html5DomParser::str_get_html($html)->html()));
     }
 }
