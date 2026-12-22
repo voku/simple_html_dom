@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "be114878953a583ef4366f2cb9523696",
+    "content-hash": "869abf01a3c07830f146b7cb6a623d58",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1195,16 +1195,16 @@
         },
         {
             "name": "voku/agent-loop",
-            "version": "0.21.74",
+            "version": "0.22.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-loop.git",
-                "reference": "9c9ebb1c3f71e09fb2b6ac87fee2914c1c55bcec"
+                "reference": "8258643127429b79893b7c3653912681bd663c14"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-loop/zipball/9c9ebb1c3f71e09fb2b6ac87fee2914c1c55bcec",
-                "reference": "9c9ebb1c3f71e09fb2b6ac87fee2914c1c55bcec",
+                "url": "https://api.github.com/repos/voku/agent-loop/zipball/8258643127429b79893b7c3653912681bd663c14",
+                "reference": "8258643127429b79893b7c3653912681bd663c14",
                 "shasum": ""
             },
             "require": {
@@ -1213,7 +1213,7 @@
                 "voku/agent-edit": "^0.8.6",
                 "voku/agent-kanban": "^0.5.8",
                 "voku/agent-learning": "^0.27.1",
-                "voku/agent-map": "^0.26.5",
+                "voku/agent-map": "^0.26.15",
                 "voku/agent-recall-compiler": "^0.31.2",
                 "voku/agent-session": "^0.7.5",
                 "voku/agent-skills": "^0.3.3",
@@ -1239,7 +1239,7 @@
             "type": "library",
             "extra": {
                 "branch-alias": {
-                    "dev-main": "0.21.x-dev"
+                    "dev-main": "0.22.x-dev"
                 }
             },
             "autoload": {
@@ -1282,21 +1282,21 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-22T09:36:34+00:00",
-            "published-time": "2026-12-22T10:19:56+00:00"
+            "time": "2026-12-22T14:21:57+00:00",
+            "published-time": "2026-12-22T14:36:29+00:00"
         },
         {
             "name": "voku/agent-map",
-            "version": "0.26.8",
+            "version": "0.26.17",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-map.git",
-                "reference": "54e12d8738e89c608e29866354189ea88f522cc0"
+                "reference": "bd46568ac9d3e1949655784e9b9223907f0f7595"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-map/zipball/54e12d8738e89c608e29866354189ea88f522cc0",
-                "reference": "54e12d8738e89c608e29866354189ea88f522cc0",
+                "url": "https://api.github.com/repos/voku/agent-map/zipball/bd46568ac9d3e1949655784e9b9223907f0f7595",
+                "reference": "bd46568ac9d3e1949655784e9b9223907f0f7595",
                 "shasum": ""
             },
             "require": {
@@ -1305,7 +1305,7 @@
                 "nikic/php-parser": "^5.0",
                 "php": "^8.3",
                 "voku/agent-graph": "^0.3.3",
-                "voku/simple-php-code-parser": "^0.22.15",
+                "voku/simple-php-code-parser": "^0.22.17",
                 "voku/stop-words": "^2.0"
             },
             "require-dev": {
@@ -1360,8 +1360,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-12T11:02:04+00:00",
-            "published-time": "2026-12-12T11:17:19+00:00"
+            "time": "2026-12-22T14:39:20+00:00",
+            "published-time": "2026-12-22T14:56:09+00:00"
         },
         {
             "name": "voku/agent-recall-compiler",
@@ -1807,16 +1807,16 @@
         },
         {
             "name": "voku/simple-php-code-parser",
-            "version": "0.22.15",
+            "version": "0.22.17",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/Simple-PHP-Code-Parser.git",
-                "reference": "08e2018bde2fad85026a090d0dd737a3cefb76b6"
+                "reference": "394d7c4ccc7a5f2de0466011fd7a453c2748a464"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/Simple-PHP-Code-Parser/zipball/08e2018bde2fad85026a090d0dd737a3cefb76b6",
-                "reference": "08e2018bde2fad85026a090d0dd737a3cefb76b6",
+                "url": "https://api.github.com/repos/voku/Simple-PHP-Code-Parser/zipball/394d7c4ccc7a5f2de0466011fd7a453c2748a464",
+                "reference": "394d7c4ccc7a5f2de0466011fd7a453c2748a464",
                 "shasum": ""
             },
             "require": {
@@ -1858,7 +1858,7 @@
             ],
             "support": {
                 "issues": "https://github.com/voku/Simple-PHP-Code-Parser/issues",
-                "source": "https://github.com/voku/Simple-PHP-Code-Parser/tree/0.22.15"
+                "source": "https://github.com/voku/Simple-PHP-Code-Parser/tree/0.22.17"
             },
             "funding": [
                 {
@@ -1874,8 +1874,8 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-10-09T09:16:13+00:00",
-            "published-time": "2026-10-09T09:17:31+00:00"
+            "time": "2026-12-22T10:56:11+00:00",
+            "published-time": "2026-12-22T10:57:56+00:00"
         },
         {
             "name": "voku/stop-words",
