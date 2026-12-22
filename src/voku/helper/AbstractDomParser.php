@@ -902,53 +902,26 @@ abstract class AbstractDomParser implements DomParserInterface
      */
     public static function replaceToPreserveHtmlEntities(string $html): string
     {
-        // init
-        $linksNew = [];
-        $linksOld = [];
-
         // "<html ⚡" is a tag, and a "[" is only replaced in a link, see below
         $html = self::protectLessThanBeforeSymbols($html, ['&', '|', '+', '%', '@']);
 
         if (\strpos($html, 'http') !== false) {
             // regEx for e.g.: [https://www.domain.de/foo.php?foobar=1&email=lars%40moelleken.org&guid=test1233312&{{foo}}#foo]
-            $regExUrl = '/(\[?\bhttps?:\/\/[^\s<>]+(?:\(\w+\)|[^[:punct:]\s]|\/|}|]))/i';
-            \preg_match_all($regExUrl, $html, $linksOld);
-
-            if (!empty($linksOld[1])) {
-                $linksOld = $linksOld[1];
-                foreach ((array) $linksOld as $linkKey => $linkOld) {
-                    $linksNew[$linkKey] = \str_replace(
+            // (every link is replaced in place, a search for each link in the whole string would be slow)
+            $html = \preg_replace_callback(
+                '/(<(?=\[))?(\[?\bhttps?:\/\/[^\s<>]+(?:\(\w+\)|[^[:punct:]\s]|\/|}|]))/i',
+                static function (array $matches): string {
+                    return ($matches[1] === '' ? '' : self::$domLessThanHelper) . \str_replace(
                         self::$domLinkReplaceHelper['orig'],
                         self::$domLinkReplaceHelper['tmp'],
-                        $linkOld
+                        $matches[2]
                     );
-                }
-            }
+                },
+                $html
+            ) ?? $html;
         }
 
-        $linksNewCount = \count($linksNew);
-        if ($linksNewCount > 0 && \count($linksOld) === $linksNewCount) {
-            $search = \array_merge($linksOld, self::$domReplaceHelper['orig']);
-            $replace = \array_merge($linksNew, self::$domReplaceHelper['tmp']);
-
-            if (\stripos($html, '<[http') !== false) {
-                // first of all, so that a "<" is only replaced together with the "[" behind it
-                $lessThanLinks = [];
-                foreach ($linksOld as $linkKey => $linkOld) {
-                    if ($linkOld[0] === '[') {
-                        $lessThanLinks['<' . $linkOld] = self::$domLessThanHelper . $linksNew[$linkKey];
-                    }
-                }
-
-                $search = \array_merge(\array_keys($lessThanLinks), $search);
-                $replace = \array_merge(\array_values($lessThanLinks), $replace);
-            }
-        } else {
-            $search = self::$domReplaceHelper['orig'];
-            $replace = self::$domReplaceHelper['tmp'];
-        }
-
-        return \str_replace($search, $replace, $html);
+        return \str_replace(self::$domReplaceHelper['orig'], self::$domReplaceHelper['tmp'], $html);
     }
 
     /**
