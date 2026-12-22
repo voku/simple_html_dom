@@ -103,6 +103,187 @@ abstract class AbstractDomParser implements DomParserInterface
     protected $dynamicDomBrokenReplaceHelperKeys = [];
 
     /**
+     * The original content of the placeholders in the HTML that is about to be parsed.
+     *
+     * @var array<string, string>
+     */
+    private $placeholders = [];
+
+    /**
+     * Signs the content in the document, so that a text of the input can not be taken for it.
+     *
+     * @var string
+     */
+    private static $placeholderKey = '';
+
+    /**
+     * The start of the signed content. It is random too, so that a text of the input is not even
+     * checked, because that would be slow for a text with many of them.
+     *
+     * @var string
+     */
+    private static $placeholderPrefix = '';
+
+    /**
+     * Replace content that the parser would break by a short placeholder, until
+     * "movePlaceholderContentIntoDocument()" is called.
+     *
+     * @param string $original
+     *
+     * @return string
+     */
+    protected function createPlaceholder(string $original): string
+    {
+        // the content can already have placeholders, e.g. for broken HTML in a script
+        $original = \strtr($original, $this->placeholders);
+
+        // short, because libxml cuts names after 100 characters
+        $token = self::$domHtmlBrokenHtmlHelper . \bin2hex(\random_bytes(8));
+        $this->placeholders[$token] = $original;
+
+        return $token;
+    }
+
+    /**
+     * Replace the placeholders in the parsed document by the signed content itself, so that it
+     * exists as long as the document and also in every copy of it.
+     *
+     * @param \DOMDocument $document
+     *
+     * @return void
+     */
+    protected function movePlaceholderContentIntoDocument(\DOMDocument $document)
+    {
+        $placeholders = $this->placeholders;
+        $this->placeholders = [];
+        if ($placeholders === []) {
+            return;
+        }
+
+        $pattern = '/' . self::$domHtmlBrokenHtmlHelper . '[0-9a-f]{16}/';
+        $missing = $placeholders;
+        $filter = '[contains(., "' . self::$domHtmlBrokenHtmlHelper . '")]';
+        $nodes = (new \DOMXPath($document))->query('//text()' . $filter . ' | //comment()' . $filter . ' | //@*' . $filter);
+        foreach ($nodes === false ? [] : \iterator_to_array($nodes) as $node) {
+            // the value of an attribute is held by text nodes
+            foreach ($node instanceof \DOMAttr ? \iterator_to_array($node->childNodes) : [$node] as $dataNode) {
+                if (!$dataNode instanceof \DOMCharacterData) {
+                    continue;
+                }
+
+                $dataNode->data = (string) \preg_replace_callback(
+                    $pattern,
+                    static function (array $matches) use ($placeholders, &$missing): string {
+                        if (!isset($placeholders[$matches[0]])) {
+                            return $matches[0];
+                        }
+
+                        unset($missing[$matches[0]]);
+
+                        return self::signPlaceholderContent($placeholders[$matches[0]]);
+                    },
+                    $dataNode->data
+                );
+            }
+        }
+
+        // e.g. broken HTML inside of a tag, where the placeholder is the name of an attribute
+        foreach ($missing as $token => $original) {
+            $this->registerDynamicDomBrokenReplaceHelper($original, $token);
+        }
+    }
+
+    /**
+     * The result has no character with a special meaning in HTML, not even in a comment ("--").
+     *
+     * @param string $content
+     *
+     * @return string
+     */
+    private static function signPlaceholderContent(string $content): string
+    {
+        if (self::$placeholderKey === '') {
+            self::$placeholderKey = \random_bytes(32);
+            self::$placeholderPrefix = self::$domHtmlBrokenHtmlHelper . \bin2hex(\random_bytes(16));
+        }
+
+        return self::$placeholderPrefix
+               . self::getPlaceholderSignature($content)
+               . \strtr(\base64_encode($content), '+/=', '_.~')
+               . '~';
+    }
+
+    /**
+     * @param string $content
+     *
+     * @return string <p>64 characters</p>
+     */
+    private static function getPlaceholderSignature(string $content): string
+    {
+        return \hash_hmac('sha256', $content, self::$placeholderKey);
+    }
+
+    /**
+     * @param string $html
+     *
+     * @return string
+     */
+    protected static function restorePlaceholders(string $html): string
+    {
+        $html = self::restorePlaceholderContent($html);
+
+        if (!empty(self::$domBrokenReplaceHelper['tmp'])) {
+            $html = \str_ireplace(self::$domBrokenReplaceHelper['tmp'], self::$domBrokenReplaceHelper['orig'], $html);
+        }
+
+        return $html;
+    }
+
+    /**
+     * Restore the content from "movePlaceholderContentIntoDocument()".
+     *
+     * @param string $html
+     *
+     * @return string
+     */
+    private static function restorePlaceholderContent(string $html): string
+    {
+        if (self::$placeholderPrefix === '') {
+            return $html;
+        }
+
+        $prefixLength = \strlen(self::$placeholderPrefix);
+        $result = '';
+        $position = 0;
+        $offset = 0;
+        while (($start = \strpos($html, self::$placeholderPrefix, $offset)) !== false) {
+            $offset = $start + $prefixLength;
+            $contentStart = $offset + 64;
+            $contentEnd = \strlen($html) > $contentStart ? \strpos($html, '~', $contentStart) : false;
+            if (
+                $contentEnd === false
+                ||
+                \strspn($html, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.', $offset) !== $contentEnd - $offset
+            ) {
+                continue;
+            }
+
+            $content = (string) \base64_decode(\strtr(\substr($html, $contentStart, $contentEnd - $contentStart), '_.', '+/'), true);
+            if (!\hash_equals(self::getPlaceholderSignature($content), \substr($html, $offset, 64))) {
+                continue;
+            }
+
+            // a document that was created from another one can have the signed content in its scripts
+            $result .= \substr($html, $position, $start - $position) . self::restorePlaceholderContent($content);
+
+            // the padding of the content is also "~"
+            $position = $offset = $contentEnd + 1 + (3 - \strlen($content) % 3) % 3;
+        }
+
+        return $position === 0 ? $html : $result . \substr($html, $position);
+    }
+
+    /**
      * Remove the current parser instance's dynamic placeholder mappings from
      * the shared replacement table before reparsing this parser instance.
      *
@@ -547,13 +728,12 @@ abstract class AbstractDomParser implements DomParserInterface
                 // the element. Use a placeholder to protect the content, so that loadHTML()
                 // receives safe input.
                 if (\PHP_VERSION_ID < 80000 || $isTooLong) {
-                    $matchesHash = self::$domHtmlBrokenHtmlHelper . \crc32($escapedContent);
-                    $this->registerDynamicDomBrokenReplaceHelper($escapedContent, $matchesHash);
-                    $escapedContent = $matchesHash;
+                    $escapedContent = $this->createPlaceholder($escapedContent);
                 }
 
                 return $startTag . $escapedContent . '</script>';
-            }
+            },
+            true
         );
     }
 
@@ -583,12 +763,13 @@ abstract class AbstractDomParser implements DomParserInterface
      * @param string   $html
      * @param string   $regExStartTag
      * @param callable $callback      <p>Gets the start tag, the content and the end tag, returns the new html.</p>
+     * @param bool     $withUnclosed  <p>Also for a script without an end tag, if libxml would cut it.</p>
      *
      * @phpstan-param callable(string, string, string): string $callback
      *
      * @return string
      */
-    protected static function replaceScripts(string $html, string $regExStartTag, callable $callback): string
+    protected static function replaceScripts(string $html, string $regExStartTag, callable $callback, bool $withUnclosed = false): string
     {
         $result = '';
         $position = 0;
@@ -598,7 +779,12 @@ abstract class AbstractDomParser implements DomParserInterface
 
             // without an end tag, there is none for the scripts behind it either
             if (\preg_match('/<\/script>/i', $html, $endTag, \PREG_OFFSET_CAPTURE, $contentPosition) !== 1) {
-                break;
+                $content = $withUnclosed ? (string) \substr($html, $contentPosition) : '';
+                if (!self::isTooLongForLibxml($content)) {
+                    break;
+                }
+
+                return $result . \substr($html, $position, $startTag[0][1] - $position) . $callback($startTag[0][0], $content, '</script>');
             }
 
             $result .= \substr($html, $position, $startTag[0][1] - $position)
@@ -672,14 +858,8 @@ abstract class AbstractDomParser implements DomParserInterface
             $DOM_REPLACE__HELPER_CACHE['orig']['html_special_script__end_broken'] = '</script';
         }
 
-        if (
-            $putBrokenReplacedBack === true
-            &&
-            isset(self::$domBrokenReplaceHelper['tmp'])
-            &&
-            \count(self::$domBrokenReplaceHelper['tmp']) > 0
-        ) {
-            $html = \str_ireplace(self::$domBrokenReplaceHelper['tmp'], self::$domBrokenReplaceHelper['orig'], $html);
+        if ($putBrokenReplacedBack === true) {
+            $html = self::restorePlaceholders($html);
         }
 
         if (\stripos($html, 'LESS_THAN') !== false || \stripos($html, self::$domEscapedTextHelper['&']) !== false) {

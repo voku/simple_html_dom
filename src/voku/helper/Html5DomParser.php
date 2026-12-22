@@ -234,7 +234,10 @@ class Html5DomParser extends HtmlDomParser
     ): string {
         $content = parent::fixHtmlOutput($content, $multiDecodeNewHtmlEntity, $putBrokenReplacedBack);
 
-        return $this->restorePublicAttributeNamesInHtml($content);
+        $content = $this->restorePublicAttributeNamesInHtml($content);
+
+        // the name of an attribute can be a placeholder for broken HTML
+        return $putBrokenReplacedBack ? self::restorePlaceholders($content) : $content;
     }
 
     /**

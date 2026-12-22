@@ -370,11 +370,11 @@ class HtmlDomParser extends AbstractDomParser
      */
     protected function createDOMDocument(string $html, $libXMLExtraOptions = null, $useDefaultLibXMLOptions = true): \DOMDocument
     {
-        $this->resetDynamicDomHelpers();
-
         if ($this->callbackBeforeCreateDom) {
             $html = \call_user_func($this->callbackBeforeCreateDom, $html, $this);
         }
+
+        $this->resetDynamicDomHelpers();
 
         // Remove content before <!DOCTYPE.*> because otherwise the DOMDocument can not handle the input.
         $isDOMDocumentCreatedWithDoctype = false;
@@ -460,6 +460,7 @@ class HtmlDomParser extends AbstractDomParser
 
         if ($documentFromOtherBackend !== null) {
             $this->document = $documentFromOtherBackend;
+            $this->movePlaceholderContentIntoDocument($this->document);
 
             return $this->document;
         }
@@ -601,6 +602,7 @@ class HtmlDomParser extends AbstractDomParser
         }
 
         $this->markSyntheticParagraphWrapper();
+        $this->movePlaceholderContentIntoDocument($this->document);
 
         // set encoding
         $this->document->encoding = $this->getEncoding();
@@ -2203,10 +2205,7 @@ class HtmlDomParser extends AbstractDomParser
                         $matches['broken']
                     );
 
-                    $matchesHash = self::$domHtmlBrokenHtmlHelper . \crc32($matches['broken']);
-                    $this->registerDynamicDomBrokenReplaceHelper($matches['broken'], $matchesHash);
-
-                    return $matches['start'] . $matchesHash . $matches['end'];
+                    return $matches['start'] . $this->createPlaceholder($matches['broken']) . $matches['end'];
                 },
                 $html
             );
@@ -2235,10 +2234,8 @@ class HtmlDomParser extends AbstractDomParser
             $regExSpecialSvg,
             function ($svgs) {
                 $content = '<svg' . $svgs['attr'] . '>' . $svgs['content'] . '</svg>';
-                $matchesHash = self::$domHtmlBrokenHtmlHelper . \crc32($content);
-                $this->registerDynamicDomBrokenReplaceHelper($content, $matchesHash);
 
-                return '(' . $svgs[1] . $svgs['start'] . $matchesHash . $svgs[1] . ')';
+                return '(' . $svgs[1] . $svgs['start'] . $this->createPlaceholder($content) . $svgs[1] . ')';
             },
             $html
         );
@@ -2274,10 +2271,7 @@ class HtmlDomParser extends AbstractDomParser
                         // remove the html5 fallback
                         $content = \str_replace('<\/', '</', $content);
 
-                        $matchesHash = self::$domHtmlBrokenHtmlHelper . \crc32($content);
-                        $this->registerDynamicDomBrokenReplaceHelper($content, $matchesHash);
-
-                        return $startTag . $matchesHash . $endTag;
+                        return $startTag . $this->createPlaceholder($content) . $endTag;
                     }
                 }
 
