@@ -1,4 +1,6 @@
 [PHP Simple HTML Dom - upcoming]
+
+[PHP Simple HTML Dom v5.1.6 - 2026-12-22]
 1: "HtmlDomParser" -> fix data loss: a template script with "<% ... %>" of about 7 MB or more was cut together with everything behind it in a copy of a document (new HtmlDomParser($dom->getDocument())) with some libxml versions, and smaller ones were not found via "script" in the copy
 
 [PHP Simple HTML Dom v5.1.5 - 2026-12-22]
