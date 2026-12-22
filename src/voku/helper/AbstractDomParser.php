@@ -144,18 +144,34 @@ abstract class AbstractDomParser implements DomParserInterface
      */
     protected function createPlaceholder(string $original): string
     {
+        // a document that was created from another one can have the signed content in its scripts
+        $original = self::restorePlaceholderContent($original);
         if ($this->placeholders === null) {
             return self::signPlaceholderContent($original);
         }
 
         // the content can already have placeholders, e.g. for broken HTML in a script
-        $original = \strtr($original, $this->placeholders);
+        $original = \preg_replace_callback(
+            self::getPlaceholderPattern(),
+            function (array $matches): string {
+                return $this->placeholders[$matches[0]] ?? $matches[0];
+            },
+            $original
+        ) ?? $original;
 
         // short, because libxml cuts names after 100 characters
         $token = self::$domHtmlBrokenHtmlHelper . \bin2hex(\random_bytes(8));
         $this->placeholders[$token] = $original;
 
         return $token;
+    }
+
+    /**
+     * @return string
+     */
+    private static function getPlaceholderPattern(): string
+    {
+        return '/' . self::$domHtmlBrokenHtmlHelper . '[0-9a-f]{16}/';
     }
 
     /**
@@ -174,7 +190,6 @@ abstract class AbstractDomParser implements DomParserInterface
             return;
         }
 
-        $pattern = '/' . self::$domHtmlBrokenHtmlHelper . '[0-9a-f]{16}/';
         $missing = $placeholders;
         $filter = '[contains(., "' . self::$domHtmlBrokenHtmlHelper . '")]';
         $nodes = (new \DOMXPath($document))->query('//text()' . $filter . ' | //comment()' . $filter . ' | //@*' . $filter);
@@ -186,7 +201,7 @@ abstract class AbstractDomParser implements DomParserInterface
                 }
 
                 $dataNode->data = (string) \preg_replace_callback(
-                    $pattern,
+                    self::getPlaceholderPattern(),
                     static function (array $matches) use ($placeholders, &$missing): string {
                         if (!isset($placeholders[$matches[0]])) {
                             return $matches[0];
@@ -266,32 +281,29 @@ abstract class AbstractDomParser implements DomParserInterface
             return $html;
         }
 
-        $prefixLength = \strlen(self::$placeholderPrefix);
         $result = '';
         $position = 0;
         $offset = 0;
         while (($start = \strpos($html, self::$placeholderPrefix, $offset)) !== false) {
-            $offset = $start + $prefixLength;
-            $contentStart = $offset + 64;
-            $contentEnd = \strlen($html) > $contentStart ? \strpos($html, '~', $contentStart) : false;
+            $offset = $start + \strspn($html, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.', $start);
+
+            // only the last prefix can belong to the content that ends here
+            $start += (int) \strrpos(\substr($html, $start, $offset - $start), self::$placeholderPrefix);
+            $signatureStart = $start + \strlen(self::$placeholderPrefix);
+            $contentLength = \max(0, $offset - $signatureStart - 64);
+
+            $content = (string) \base64_decode(\strtr((string) \substr($html, $signatureStart + 64, $contentLength), '_.', '+/'), true);
+            $end = \str_repeat('~', (3 - \strlen($content) % 3) % 3 + 1);
             if (
-                $contentEnd === false
+                \substr($html, $offset, \strlen($end)) !== $end
                 ||
-                \strspn($html, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.', $offset) !== $contentEnd - $offset
+                !\hash_equals(self::getPlaceholderSignature($content), \substr($html, $signatureStart, 64))
             ) {
                 continue;
             }
 
-            $content = (string) \base64_decode(\strtr(\substr($html, $contentStart, $contentEnd - $contentStart), '_.', '+/'), true);
-            if (!\hash_equals(self::getPlaceholderSignature($content), \substr($html, $offset, 64))) {
-                continue;
-            }
-
-            // a document that was created from another one can have the signed content in its scripts
-            $result .= \substr($html, $position, $start - $position) . self::restorePlaceholderContent($content);
-
-            // the padding of the content is also "~"
-            $position = $offset = $contentEnd + 1 + (3 - \strlen($content) % 3) % 3;
+            $result .= \substr($html, $position, $start - $position) . $content;
+            $position = $offset += \strlen($end);
         }
 
         return $position === 0 ? $html : $result . \substr($html, $position);
@@ -792,7 +804,7 @@ abstract class AbstractDomParser implements DomParserInterface
             $contentPosition = $startTag[0][1] + \strlen($startTag[0][0]);
 
             // without an end tag, there is none for the scripts behind it either
-            if (\preg_match('/<\/script>/i', $html, $endTag, \PREG_OFFSET_CAPTURE, $contentPosition) !== 1) {
+            if (\preg_match('/<\/script(?=[\s\/>])[^<>]*>/i', $html, $endTag, \PREG_OFFSET_CAPTURE, $contentPosition) !== 1) {
                 $content = $withUnclosed ? (string) \substr($html, $contentPosition) : '';
                 if (!self::isTooLongForLibxml($content)) {
                     break;

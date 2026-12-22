@@ -146,6 +146,59 @@ final class PlaceholderTest extends \PHPUnit\Framework\TestCase
         static::assertLessThan(5, \microtime(true) - $start);
     }
 
+    public function testDamagedContentIsNotRestored()
+    {
+        $html = '<script type="text/html"><% a %></script>';
+        $signed = HtmlDomParser::str_get_html($html)->findOne('script')->getNode()->nodeValue;
+        static::assertStringEndsWith('~~', $signed);
+
+        static::assertSame('<% a %>TAIL', HtmlDomParser::putReplacedBackToPreserveHtmlEntities($signed . 'TAIL'));
+
+        $damaged = \substr($signed, 0, -1) . 'TAIL';
+        static::assertSame($damaged, HtmlDomParser::putReplacedBackToPreserveHtmlEntities($damaged));
+
+        // a known start of the content must not be slow either
+        $prefix = \substr($signed, 0, 48);
+        $start = \microtime(true);
+        foreach (['', '~'] as $end) {
+            $text = \str_repeat($prefix, 50000) . $end;
+            static::assertSame($text . '<% a %>', HtmlDomParser::putReplacedBackToPreserveHtmlEntities($text . $signed));
+        }
+        static::assertLessThan(5, \microtime(true) - $start);
+    }
+
+    public function testCopiesOfADocumentDoNotGrow()
+    {
+        // too long for libxml, so that every copy needs a placeholder for it
+        $dom = new HtmlDomParser('<script>' . \str_repeat('a', 9100000) . '</script>');
+        $length = \strlen((string) $dom->getDocument()->saveHTML());
+        for ($i = 0; $i < 2; ++$i) {
+            $dom = new HtmlDomParser($dom->getDocument());
+        }
+
+        static::assertLessThan($length + 1000, \strlen((string) $dom->getDocument()->saveHTML()));
+        static::assertStringEndsWith('aaa</script>', \trim($dom->html()));
+    }
+
+    /**
+     * @dataProvider parserProvider
+     */
+    public function testEndTagOfAScriptWithWhitespace(string $class)
+    {
+        foreach (['</script >', "</SCRIPT\n>", '</script/>', '</script a="b">'] as $endTag) {
+            $dom = new $class('<div><script>a' . $endTag . '<p>x</p><script>b</script><p>y</p></div>');
+
+            static::assertSame('<div><script>a</script><p>x</p><script>b</script><p>y</p></div>', $dom->html(), $endTag);
+        }
+    }
+
+    public function testBigDocumentAfterAnEndTagWithWhitespace()
+    {
+        $dom = new HtmlDomParser('<script>a</script >' . \str_repeat('<p>' . \str_repeat('x', 10000) . '</p>', 1000));
+
+        static::assertSame(1000, $dom->getDocument()->getElementsByTagName('p')->length);
+    }
+
     public function testBigScriptWithoutEndTag()
     {
         $dom = new HtmlDomParser('<p>a</p><script>' . \str_repeat('a', 11000000) . 'end');

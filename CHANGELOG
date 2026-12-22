@@ -5,6 +5,7 @@
 4: "HtmlDomParser" -> the code of scripts is no longer kept in memory after the document is gone
 5: "HtmlDomParser" / "Html5DomParser" -> "useKeepBrokenHtml()": internal placeholders are no longer visible in the output, e.g. for broken HTML inside of a tag
 6: "HtmlDomParser" -> fix data loss: a script without an end tag that is longer than the limit of libxml (10 MB) was cut
+7: "HtmlDomParser" / "Html5DomParser" -> fix data loss: an end tag like "</script >" is recognized, the elements behind it were part of the script
 
 [PHP Simple HTML Dom v5.1.4 - 2026-12-22]
 1: "HtmlDomParser" -> fix data loss: with PHP < 8, a ">" in an attribute value of a script with "<" in its code (<script data-x="a > b">if (a < b) {}</script>) removed the script and everything after it with libxml >= 2.14, or added "></script>" with older versions; the same for template scripts (type="text/html") with "<% ... %>" on every PHP version
