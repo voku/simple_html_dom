@@ -3043,4 +3043,42 @@ HTML;
 
         static::assertSame($htmlExpected, $htmlResult);
     }
+
+    public function testScriptWithEndOfTagInAnAttributeValue()
+    {
+        $scripts = [
+            '<script data-x="a > b">if (a < b) {}</script>',
+            '<script data-x="</script>">if (a < b) {}</script>',
+            '<script data-x="a > </b>">b()</script>',
+            '<script data-x="a/>b">if (a < b) {}</script>',
+            '<script data-x="</script>" src="a.js"></script>',
+            '<script type="text/html" data-x="a > b"><b>x</b></script>',
+            '<script data-x="a > b" type="text/html"><b>x</b></script>',
+            '<script type="text/html" data-x="a > b"><% if (a) { %><b>x</b><% } %></script>',
+            '<script type="text/x-custom-template" data-x="</script>"><b>x</b></script>',
+        ];
+        foreach ($scripts as $script) {
+            $html = '<p>start</p>' . $script . '<p>end</p>';
+            $dom = HtmlDomParser::str_get_html($html);
+
+            static::assertSame($html, $dom->html());
+            static::assertSame(['start', 'end'], $dom->find('p')->text(), $script);
+        }
+
+        static::assertSame(
+            '<script data-x="a > b" src="a.js"></script><p>end</p>',
+            HtmlDomParser::str_get_html('<script data-x="a > b" src="a.js" /><p>end</p>')->html()
+        );
+    }
+
+    public function testBigTemplateScript()
+    {
+        // more characters than the default of "pcre.backtrack_limit"
+        $content = \str_repeat('<b>1 &lt; 2</b> ', 80000);
+        foreach (['', '<% if %>'] as $templateLogic) {
+            $html = '<p>start</p><script type="text/html">' . $templateLogic . $content . '</script><p>end</p>';
+
+            static::assertTrue($html === HtmlDomParser::str_get_html($html)->html(), $templateLogic);
+        }
+    }
 }

@@ -2262,18 +2262,20 @@ class HtmlDomParser extends AbstractDomParser
             },
             $this->specialScriptTags
         ));
-        $html = (string) \preg_replace_callback(
-            '/(?<start>(<script [^>]*type=["\']?(?:' . $tags . ')+[^>]*>))(?<innerContent>.*)(?<end><\/script>)/isU',
+        $attributes = self::QUOTED_ATTRIBUTE_VALUE_PATTERN . '|[^>]';
+        $html = \preg_replace_callback(
+            '/(?<start><script (?=(?>' . $attributes . ')*?type=["\']?(?:' . $tags . '))(?:' . $attributes . ')*+>)'
+            . self::SCRIPT_CONTENT_AND_END_PATTERN . '/i',
             function ($matches) {
                 // Check for logic in special script tags containing EJS/ERB-style template syntax
                 // (e.g. <% ... %> blocks), because often this looks like non-valid html in the template itself.
                 foreach ($this->templateLogicSyntaxInSpecialScriptTags as $logicSyntaxInSpecialScriptTag) {
-                    if (\strpos($matches['innerContent'], $logicSyntaxInSpecialScriptTag) !== false) {
+                    if (\strpos($matches['content'], $logicSyntaxInSpecialScriptTag) !== false) {
                         // remove the html5 fallback
-                        $matches['innerContent'] = \str_replace('<\/', '</', $matches['innerContent']);
+                        $matches['content'] = \str_replace('<\/', '</', $matches['content']);
 
-                        $matchesHash = self::$domHtmlBrokenHtmlHelper . \crc32($matches['innerContent']);
-                        $this->registerDynamicDomBrokenReplaceHelper($matches['innerContent'], $matchesHash);
+                        $matchesHash = self::$domHtmlBrokenHtmlHelper . \crc32($matches['content']);
+                        $this->registerDynamicDomBrokenReplaceHelper($matches['content'], $matchesHash);
 
                         return $matches['start'] . $matchesHash . $matches['end'];
                     }
@@ -2287,7 +2289,7 @@ class HtmlDomParser extends AbstractDomParser
                 return \substr($specialNonScript, 0, -\strlen('</script>')) . '</' . self::$domHtmlSpecialScriptHelper . '>';
             },
             $html
-        );
+        ) ?? $html;
     }
 
     /**

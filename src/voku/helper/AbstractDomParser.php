@@ -7,6 +7,18 @@ namespace voku\helper;
 abstract class AbstractDomParser implements DomParserInterface
 {
     /**
+     * Regular expression (delimiter "/") for a quoted attribute value, in which ">" is not the end of the tag.
+     */
+    protected const QUOTED_ATTRIBUTE_VALUE_PATTERN = '=\s*+(?:"[^"]*+"|\'[^\']*+\')';
+
+    /**
+     * Regular expression (delimiter "/") for the content and the end tag of a script, without backtracking,
+     * so that the size of the script does not matter. Without an end tag, there is none for the
+     * scripts behind it either, so the search stops.
+     */
+    protected const SCRIPT_CONTENT_AND_END_PATTERN = '(?<content>(?:[^<]++|<(?!\/script>))*+)(?:(?<end><\/script>)|(*COMMIT)(*FAIL))';
+
+    /**
      * @var string
      */
     // Keep this helper tag non-hyphenated: older libxml HTML serializers treat
@@ -498,11 +510,15 @@ abstract class AbstractDomParser implements DomParserInterface
         // Normalize self-closing <script ... /> to <script ...></script> so
         // that the regex below does not treat the self-closing form as an
         // opening tag whose "content" extends to the next </script>.
-        $html = (string) \preg_replace('/<script([^>]*)\/>/', '<script$1></script>', $html);
+        $html = \preg_replace(
+            '/<script(?=[\s\/])((?:' . self::QUOTED_ATTRIBUTE_VALUE_PATTERN . '|[^>\/]|\/(?!>))*+)\/>/',
+            '<script$1></script>',
+            $html
+        ) ?? $html;
 
         // regEx for e.g.: [<script id="elements-image-2">...<script>]
-        /** @noinspection HtmlDeprecatedTag */
-        $regExSpecialScript = '/<script(?<attr>[^>]*?)>(?<content>.*)<\/script>/isU';
+        $regExSpecialScript = '/<script(?=[\s\/>])(?<attr>(?:' . self::QUOTED_ATTRIBUTE_VALUE_PATTERN . '|[^>])*+)>'
+                              . self::SCRIPT_CONTENT_AND_END_PATTERN . '/i';
 
         if (\PHP_VERSION_ID < 80000) {
             // On PHP < 8.0, older libxml's HTML parser can mishandle <\/ inside
