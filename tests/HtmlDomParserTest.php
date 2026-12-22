@@ -3082,11 +3082,23 @@ HTML;
             static::assertSame(\hash('sha256', $html), \hash('sha256', HtmlDomParser::str_get_html($html)->html()), $templateLogic);
         }
 
-        // with "&" the text for libxml is longer than its limit of 10 MB
-        $code = \str_repeat('if (a < b && c) { d("<b>e</b>"); } ', 120000);
-        static::assertSame(
-            \hash('sha256', '<script>' . \str_replace('</', '<\/', $code) . '</script><p>end</p>'),
-            \hash('sha256', HtmlDomParser::str_get_html('<script>' . $code . '</script><p>end</p>')->html())
-        );
+        // more than the limit of libxml (10 MB), the first one because of the placeholders for "&"
+        foreach ([\str_repeat('if (a < b && c && d) { e("</b>"); } && ', 200000), \str_repeat('a(); ', 2200000)] as $code) {
+            static::assertSame(
+                \hash('sha256', '<script>' . \str_replace('</', '<\/', $code) . '</script><p>end</p>'),
+                \hash('sha256', HtmlDomParser::str_get_html('<script>' . $code . '</script><p>end</p>')->html())
+            );
+        }
+    }
+
+    public function testSameTemplateScriptInTwoDocuments()
+    {
+        $html = '<script type="text/html"><% if (a) { %><b>x</b><% } %></script>';
+        $first = new HtmlDomParser($html);
+        $second = new HtmlDomParser($html);
+
+        $first->loadHtml('<p>other</p>');
+
+        static::assertSame($html, $second->html());
     }
 }

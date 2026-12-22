@@ -7,9 +7,9 @@ namespace voku\helper;
 abstract class AbstractDomParser implements DomParserInterface
 {
     /**
-     * libxml cuts a text of 10 MB, and the placeholders for special characters (e.g. "SHDOM_AMP") make it longer.
+     * libxml cuts a text of 10 MB, together with everything behind it.
      */
-    private const MAX_SCRIPT_LENGTH_FOR_LIBXML = 1000000;
+    private const MAX_TEXT_LENGTH_FOR_LIBXML = 9000000;
 
     /**
      * Regular expression (delimiter "/") for a quoted attribute value, in which ">" is not the end of the tag.
@@ -115,7 +115,9 @@ abstract class AbstractDomParser implements DomParserInterface
         }
 
         foreach ($this->dynamicDomBrokenReplaceHelperKeys as $token) {
-            foreach (\array_keys(self::$domBrokenReplaceHelper['tmp'] ?? [], $token, true) as $index) {
+            // only one of them, because another document can have the same content
+            $index = \array_search($token, self::$domBrokenReplaceHelper['tmp'] ?? [], true);
+            if ($index !== false) {
                 unset(self::$domBrokenReplaceHelper['tmp'][$index], self::$domBrokenReplaceHelper['orig'][$index]);
             }
         }
@@ -521,7 +523,8 @@ abstract class AbstractDomParser implements DomParserInterface
             $html,
             $regExStartTag,
             function (string $startTag, string $content, string $endTag): string {
-                if (\strpos($content, '<') === false) {
+                $isTooLong = self::isTooLongForLibxml($content);
+                if ($isTooLong === false && \strpos($content, '<') === false) {
                     return $startTag . $content . $endTag;
                 }
 
@@ -531,9 +534,9 @@ abstract class AbstractDomParser implements DomParserInterface
 
                 // On PHP < 8.0, older libxml's HTML parser can mishandle <\/ inside
                 // <script> content, causing content after the sequence to leak outside
-                // the element, and libxml cuts a text of 10 MB. Use a placeholder to protect
-                // the content, so that loadHTML() receives safe input.
-                if (\PHP_VERSION_ID < 80000 || \strlen($content) > self::MAX_SCRIPT_LENGTH_FOR_LIBXML) {
+                // the element. Use a placeholder to protect the content, so that loadHTML()
+                // receives safe input.
+                if (\PHP_VERSION_ID < 80000 || $isTooLong) {
                     $matchesHash = self::$domHtmlBrokenHtmlHelper . \crc32($escapedContent);
                     $this->registerDynamicDomBrokenReplaceHelper($escapedContent, $matchesHash);
                     $escapedContent = $matchesHash;
@@ -542,6 +545,25 @@ abstract class AbstractDomParser implements DomParserInterface
                 return $startTag . $escapedContent . '</script>';
             }
         );
+    }
+
+    /**
+     * The placeholders for special characters, see "replaceToPreserveHtmlEntities()", make a text longer.
+     *
+     * @param string $script
+     *
+     * @return bool
+     */
+    private static function isTooLongForLibxml(string $script): bool
+    {
+        $length = \strlen($script) + \substr_count($script, '<') * \strlen(self::$domLessThanHelper);
+        foreach ([self::$domLinkReplaceHelper, self::$domReplaceHelper] as $helper) {
+            foreach ($helper['orig'] as $index => $symbol) {
+                $length += \substr_count($script, $symbol) * \strlen($helper['tmp'][$index]);
+            }
+        }
+
+        return $length > self::MAX_TEXT_LENGTH_FOR_LIBXML;
     }
 
     /**

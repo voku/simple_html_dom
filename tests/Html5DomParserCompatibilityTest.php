@@ -157,6 +157,15 @@ class Html5DomParserCompatibilityTest extends \PHPUnit\Framework\TestCase
         static::assertSame(\hash('sha256', $html), \hash('sha256', Html5DomParser::str_get_html($html)->html()));
     }
 
+    public function testSameTemplateScriptInTwoDocuments()
+    {
+        $html = '<script type="text/html"><% if (a) { %><b>x</b><% } %></script>';
+        $second = new Html5DomParser($html);
+        (new Html5DomParser($html))->loadHtml('<p>other</p>');
+
+        static::assertSame($html, $second->html());
+    }
+
     public function testScriptWithEndOfTagInAnAttributeValue()
     {
         // "<" is escaped in attribute values, and a script cannot be self-closing in HTML5
