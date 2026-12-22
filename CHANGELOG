@@ -1,5 +1,14 @@
 [PHP Simple HTML Dom - upcoming]
 
+[PHP Simple HTML Dom v5.1.5 - 2026-12-22]
+1: SECURITY: "HtmlDomParser" / "Html5DomParser" -> text of the page can no longer be taken for an internal placeholder: with a script whose code was known (a template script with "<% ... %>", with PHP < 8 every script with "<"), a text like "simplevokubroken123" was replaced by this code and came back as live markup
+2: "HtmlDomParser" -> fix data loss: two scripts whose code has the same checksum are no longer mixed up
+3: "HtmlDomParser" -> fix data loss: an internal placeholder replaced the code of a script in elements and copies of a document ("getDocument()", "getNode()"), when the original parser loaded another document or its callback threw an exception
+4: "HtmlDomParser" -> the code of scripts is no longer kept in memory after the document is gone
+5: "HtmlDomParser" / "Html5DomParser" -> "useKeepBrokenHtml()": internal placeholders are no longer visible in the output, e.g. for broken HTML inside of a tag
+6: "HtmlDomParser" -> fix data loss: a script without an end tag that is longer than the limit of libxml (10 MB) was cut
+7: "HtmlDomParser" / "Html5DomParser" -> fix data loss: an end tag like "</script >" is recognized, the elements behind it were part of the script
+
 [PHP Simple HTML Dom v5.1.4 - 2026-12-22]
 1: "HtmlDomParser" -> fix data loss: with PHP < 8, a ">" in an attribute value of a script with "<" in its code (<script data-x="a > b">if (a < b) {}</script>) removed the script and everything after it with libxml >= 2.14, or added "></script>" with older versions; the same for template scripts (type="text/html") with "<% ... %>" on every PHP version
 2: "HtmlDomParser" -> fix data loss: a template script (e.g. type="text/html") of about 1 MB or more resulted in an empty document, and end tags in the code of other scripts of this size (e.g. "</b>" in a string) were removed with older libxml versions
