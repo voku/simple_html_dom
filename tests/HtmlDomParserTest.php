@@ -3081,5 +3081,12 @@ HTML;
             // compare the hash, because the output of a failure would be too big
             static::assertSame(\hash('sha256', $html), \hash('sha256', HtmlDomParser::str_get_html($html)->html()), $templateLogic);
         }
+
+        // with "&" the text for libxml is longer than its limit of 10 MB
+        $code = \str_repeat('if (a < b && c) { d("<b>e</b>"); } ', 120000);
+        static::assertSame(
+            \hash('sha256', '<script>' . \str_replace('</', '<\/', $code) . '</script><p>end</p>'),
+            \hash('sha256', HtmlDomParser::str_get_html('<script>' . $code . '</script><p>end</p>')->html())
+        );
     }
 }

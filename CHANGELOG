@@ -1,6 +1,6 @@
 [PHP Simple HTML Dom - upcoming]
 1: "HtmlDomParser" -> fix data loss: with PHP < 8, a ">" in an attribute value of a script with "<" in its code (<script data-x="a > b">if (a < b) {}</script>) removed the script and everything after it with libxml >= 2.14, or added "></script>" with older versions; the same for template scripts (type="text/html") with "<% ... %>" on every PHP version
-2: "HtmlDomParser" -> fix data loss: a template script (e.g. type="text/html") of about 1 MB or more resulted in an empty document
+2: "HtmlDomParser" -> fix data loss: a template script (e.g. type="text/html") of about 1 MB or more resulted in an empty document, and end tags in the code of other scripts of this size (e.g. "</b>" in a string) were removed with older libxml versions
 3: "HtmlDomParser" -> "/>" in an attribute value of a script is no longer taken for the end of the tag, and "</" in such a value is no longer changed to "<\/"
 
 [PHP Simple HTML Dom v5.1.3 - 2026-12-21]

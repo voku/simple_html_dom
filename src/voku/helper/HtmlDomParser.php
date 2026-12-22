@@ -2263,33 +2263,31 @@ class HtmlDomParser extends AbstractDomParser
             $this->specialScriptTags
         ));
         $attributes = self::QUOTED_ATTRIBUTE_VALUE_PATTERN . '|[^>]';
-        $html = \preg_replace_callback(
-            '/(?<start><script (?=(?>' . $attributes . ')*?type=["\']?(?:' . $tags . '))(?:' . $attributes . ')*+>)'
-            . self::SCRIPT_CONTENT_AND_END_PATTERN . '/i',
-            function ($matches) {
+        $html = self::replaceScripts(
+            $html,
+            '/<script (?=(?>' . $attributes . ')*?type=["\']?(?:' . $tags . '))(?:' . $attributes . ')*+>/i',
+            function (string $startTag, string $content, string $endTag): string {
                 // Check for logic in special script tags containing EJS/ERB-style template syntax
                 // (e.g. <% ... %> blocks), because often this looks like non-valid html in the template itself.
                 foreach ($this->templateLogicSyntaxInSpecialScriptTags as $logicSyntaxInSpecialScriptTag) {
-                    if (\strpos($matches['content'], $logicSyntaxInSpecialScriptTag) !== false) {
+                    if (\strpos($content, $logicSyntaxInSpecialScriptTag) !== false) {
                         // remove the html5 fallback
-                        $matches['content'] = \str_replace('<\/', '</', $matches['content']);
+                        $content = \str_replace('<\/', '</', $content);
 
-                        $matchesHash = self::$domHtmlBrokenHtmlHelper . \crc32($matches['content']);
-                        $this->registerDynamicDomBrokenReplaceHelper($matches['content'], $matchesHash);
+                        $matchesHash = self::$domHtmlBrokenHtmlHelper . \crc32($content);
+                        $this->registerDynamicDomBrokenReplaceHelper($content, $matchesHash);
 
-                        return $matches['start'] . $matchesHash . $matches['end'];
+                        return $startTag . $matchesHash . $endTag;
                     }
                 }
 
                 // remove the html5 fallback
-                $matches[0] = \str_replace('<\/', '</', $matches[0]);
+                $specialNonScript = \str_replace('<\/', '</', $startTag . $content);
 
-                $specialNonScript = '<' . self::$domHtmlSpecialScriptHelper . \substr($matches[0], \strlen('<script'));
-
-                return \substr($specialNonScript, 0, -\strlen('</script>')) . '</' . self::$domHtmlSpecialScriptHelper . '>';
-            },
-            $html
-        ) ?? $html;
+                return '<' . self::$domHtmlSpecialScriptHelper . \substr($specialNonScript, \strlen('<script'))
+                       . '</' . self::$domHtmlSpecialScriptHelper . '>';
+            }
+        );
     }
 
     /**
