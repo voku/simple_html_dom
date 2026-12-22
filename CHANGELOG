@@ -1,5 +1,7 @@
 [PHP Simple HTML Dom - upcoming]
-1: SECURITY: "HtmlDomParser" -> text of the page can no longer be taken for an internal placeholder: with a script whose code was known (a template script with "<% ... %>", with PHP < 8 every script with "<"), a text like "simplevokubroken123" was replaced by this code and came back as live markup
+
+[PHP Simple HTML Dom v5.1.5 - 2026-12-22]
+1: SECURITY: "HtmlDomParser" / "Html5DomParser" -> text of the page can no longer be taken for an internal placeholder: with a script whose code was known (a template script with "<% ... %>", with PHP < 8 every script with "<"), a text like "simplevokubroken123" was replaced by this code and came back as live markup
 2: "HtmlDomParser" -> fix data loss: two scripts whose code has the same checksum are no longer mixed up
 3: "HtmlDomParser" -> fix data loss: an internal placeholder replaced the code of a script in elements and copies of a document ("getDocument()", "getNode()"), when the original parser loaded another document or its callback threw an exception
 4: "HtmlDomParser" -> the code of scripts is no longer kept in memory after the document is gone
