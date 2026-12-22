@@ -3100,5 +3100,15 @@ HTML;
         $first->loadHtml('<p>other</p>');
 
         static::assertSame($html, $second->html());
+
+        $clone = clone $second;
+        $second->loadHtml('<p>other</p>');
+
+        static::assertSame($html, $clone->html());
+
+        $cloneOfClone = clone $clone;
+        $cloneOfClone->loadHtml('<p>other</p>');
+
+        static::assertSame($html, $clone->html());
     }
 }

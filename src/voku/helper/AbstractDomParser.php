@@ -188,6 +188,16 @@ abstract class AbstractDomParser implements DomParserInterface
     public function __clone()
     {
         $this->document = clone $this->document;
+
+        // the clone needs its own entries, because loading another document removes them
+        $tokens = $this->dynamicDomBrokenReplaceHelperKeys;
+        $this->dynamicDomBrokenReplaceHelperKeys = [];
+        foreach ($tokens as $token) {
+            $index = \array_search($token, self::$domBrokenReplaceHelper['tmp'] ?? [], true);
+            if ($index !== false) {
+                $this->registerDynamicDomBrokenReplaceHelper(self::$domBrokenReplaceHelper['orig'][$index], $token);
+            }
+        }
     }
 
     /**
