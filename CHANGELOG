@@ -1,4 +1,6 @@
 [PHP Simple HTML Dom - upcoming]
+
+[PHP Simple HTML Dom v5.1.8 - 2026-12-22]
 1: SECURITY: with "voku/portable-utf8" installed, "HtmlDomParser" / "XmlDomParser" -> html(), innerHtml(), text(), etc. no longer decode the escapes of JavaScript / JSON ("\u0041" in a script, a text or an attribute came back as "A", also "%u0041" in a text that was set via the DOM node), because the decoded characters could become markup; the output is now the same as without the package ("Html5DomParser" was only affected via "html(true)")
 2: "HtmlDomParser" -> with "voku/portable-utf8" installed, "innerhtml" / "outerhtml" accept HTML with such an escape, it was an exception ("Not valid HTML fragment!")
 3: CI: run the tests for these escapes also with "voku/portable-utf8"
