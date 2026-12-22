@@ -100,11 +100,11 @@ final class SetTextTest extends \PHPUnit\Framework\TestCase
     /**
      * @dataProvider propertyProvider
      */
-    public function testOnlyTheLessThanSignIsEscaped(string $property)
+    public function testOnlyTheLessThanSignOfATagIsEscaped(string $property)
     {
         $texts = [
             '<b>x</b>'     => '&lt;b>x&lt;/b>',
-            'a < b && c'   => 'a &lt; b && c',
+            'a < b && c'   => 'a < b && c',
             '&lt;b&gt;x'   => '&lt;b&gt;x',
             '&amp;lt;b'    => '&amp;lt;b',
             'a &amp; b'    => 'a &amp; b',
@@ -121,6 +121,8 @@ final class SetTextTest extends \PHPUnit\Framework\TestCase
             static::assertSame('<div>' . $expected . '</div>', $dom->html(true));
             static::assertSame('<div>' . $expected . '</div>', $dom->xml());
 
+            // in XML it always has to be escaped
+            $expected = \str_replace('a < b', 'a &lt; b', $expected);
             $dom = new XmlDomParser('<div><p>x</p></div>');
             $dom->findOne('p')->{$property} = $text;
             static::assertSame('<div>' . $expected . '</div>', \trim($dom->xml()));
@@ -259,5 +261,32 @@ final class SetTextTest extends \PHPUnit\Framework\TestCase
         $dom->replaceTextWithCallback($callback);
         static::assertSame(['&lt;x'], $texts);
         static::assertSame('<r><a><![CDATA[<i>&amp;</i>]]></a><b>&lt;x &lt;i></b></r>', \trim($dom->xml()));
+
+        // the text of the first callback is the same text for the next one
+        $texts = [];
+        $dom->replaceTextWithCallback($callback);
+        static::assertSame(['&lt;x <i>'], $texts);
+        static::assertSame('<r><a><![CDATA[<i>&amp;</i>]]></a><b>&lt;x &lt;i> &lt;i></b></r>', \trim($dom->xml()));
+    }
+
+    /**
+     * @dataProvider propertyProvider
+     */
+    public function testTheTextCanBeFound(string $property)
+    {
+        foreach ([HtmlDomParser::class, XmlDomParser::class] as $class) {
+            $dom = new $class('<div><p>x</p></div>');
+            $dom->findOne('p')->{$property} = 'a < b <c>';
+            $text = $dom->findOne('//text()[. = "a < b <c>"]');
+
+            static::assertSame('a < b <c>', $text->nodeValue);
+            static::assertSame(9, $text->length);
+        }
+
+        $dom = new HtmlDomParser('<div title="x">x</div>');
+        $attribute = new SimpleHtmlDom($dom->findOne('div')->getNode()->attributes->item(0));
+        $attribute->firstChild()->data = '<b>';
+        static::assertSame('<b>', $dom->findOne('div')->getAttribute('title'));
+        static::assertSame('<div title="<b>">x</div>', $dom->html());
     }
 }

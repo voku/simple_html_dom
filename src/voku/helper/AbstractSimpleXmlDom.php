@@ -66,9 +66,7 @@ abstract class AbstractSimpleXmlDom
             default:
                 if ($this->node && \property_exists($this->node, $nameOrig)) {
                     if (\is_string($this->node->{$nameOrig})) {
-                        return XmlDomParser::putReplacedBackToPreserveHtmlEntities(
-                            XmlDomParser::restoreEscapedText($this->node->{$nameOrig})
-                        );
+                        return XmlDomParser::putReplacedBackToPreserveHtmlEntities($this->node->{$nameOrig});
                     }
 
                     return $this->node->{$nameOrig};
@@ -147,7 +145,7 @@ abstract class AbstractSimpleXmlDom
             default:
                 if ($this->node && \property_exists($this->node, $nameOrig)) {
                     if ($value !== null && \in_array($nameOrig, ['nodeValue', 'textContent', 'data'], true)) {
-                        $value = XmlDomParser::replaceToPreserveText((string) $value, $this->node);
+                        $value = XmlDomParser::maskEntities((string) $value);
                     }
 
                     $this->node->{$nameOrig} = $value;

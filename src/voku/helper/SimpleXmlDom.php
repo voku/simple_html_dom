@@ -275,7 +275,7 @@ class SimpleXmlDom extends AbstractSimpleXmlDom implements \IteratorAggregate, S
 
         $ownerDocument = $node->ownerDocument;
         if ($ownerDocument) {
-            $newElement = $ownerDocument->createTextNode(XmlDomParser::replaceToPreserveText($string, $node->parentNode));
+            $newElement = $ownerDocument->createTextNode(XmlDomParser::maskEntities($string));
             $newNode = $ownerDocument->importNode($newElement, true);
             if ($node->parentNode !== null) {
                 $node->parentNode->replaceChild($newNode, $node);
@@ -327,12 +327,10 @@ class SimpleXmlDom extends AbstractSimpleXmlDom implements \IteratorAggregate, S
         $node = $this->node();
 
         if ($node instanceof \DOMCharacterData) {
-            return XmlDomParser::putReplacedBackToPreserveHtmlEntities(
-                XmlDomParser::restoreEscapedText($node->nodeValue ?? '')
-            );
+            return XmlDomParser::putReplacedBackToPreserveHtmlEntities($node->nodeValue ?? '');
         }
 
-        return $this->getXmlDomParser()->fixHtmlOutput(XmlDomParser::restoreEscapedText($node->textContent));
+        return $this->getXmlDomParser()->fixTextOutput($node->textContent);
     }
 
     /**
@@ -805,9 +803,7 @@ class SimpleXmlDom extends AbstractSimpleXmlDom implements \IteratorAggregate, S
             }
 
             if ($node->nodeName === 'textarea') {
-                return XmlDomParser::putReplacedBackToPreserveHtmlEntities(
-                    XmlDomParser::restoreEscapedText($node->nodeValue ?? '')
-                );
+                return XmlDomParser::putReplacedBackToPreserveHtmlEntities($node->nodeValue ?? '');
             }
         } else {
             /** @noinspection NestedPositiveIfStatementsInspection */
@@ -836,7 +832,7 @@ class SimpleXmlDom extends AbstractSimpleXmlDom implements \IteratorAggregate, S
                 /** @noinspection UnusedFunctionResultInspection */
                 $this->setAttribute('value', $value);
             } elseif ($node->nodeName === 'textarea' && \is_string($value)) {
-                $node->nodeValue = XmlDomParser::replaceToPreserveText($value, $node);
+                $node->nodeValue = XmlDomParser::maskEntities($value);
             }
         }
 

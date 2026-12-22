@@ -7,6 +7,21 @@ namespace voku\helper;
 abstract class AbstractDomParser implements DomParserInterface
 {
     /**
+     * HTML elements whose content is raw text, so it has no entities.
+     */
+    protected const RAW_TEXT_ELEMENTS = ['script', 'style', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'];
+
+    /**
+     * HTML elements whose content is text with entities, so a "<" is no markup.
+     */
+    protected const ESCAPABLE_RAW_TEXT_ELEMENTS = ['textarea', 'title'];
+
+    /**
+     * Regular expression for the rest of a tag, aware of quoted attribute values.
+     */
+    protected const TAG_REST_PATTERN = '(?:"[^"]*"|\'[^\']*\'|[^\'">]++)*+>';
+
+    /**
      * libxml cuts a text of 10 MB, together with everything behind it.
      */
     private const MAX_TEXT_LENGTH_FOR_LIBXML = 9000000;
@@ -442,12 +457,25 @@ abstract class AbstractDomParser implements DomParserInterface
     abstract protected function createDOMDocument(string $html, $libXMLExtraOptions = null): \DOMDocument;
 
     /**
+     * Decode the entities and percent-encoded characters that the serializer added.
+     *
      * @param string $content
      * @param bool   $multiDecodeNewHtmlEntity
      *
      * @return string
      */
     protected function decodeHtmlEntity(string $content, bool $multiDecodeNewHtmlEntity): string
+    {
+        return self::decodeText($this->protectSerializedContent($content), $multiDecodeNewHtmlEntity);
+    }
+
+    /**
+     * @param string $content
+     * @param bool   $multiDecodeNewHtmlEntity
+     *
+     * @return string
+     */
+    private static function decodeText(string $content, bool $multiDecodeNewHtmlEntity): string
     {
         do {
             $content_compare = $content;
@@ -470,6 +498,242 @@ abstract class AbstractDomParser implements DomParserInterface
         } while ($multiDecodeNewHtmlEntity && $content_compare !== $content);
 
         return $content;
+    }
+
+    /**
+     * Protect everything in a serialized document that would be something else after the decoding,
+     * e.g. the end of an attribute value or a new element.
+     *
+     * The "&" and "%" of the input are already masked (see "replaceToPreserveHtmlEntities()"), so the
+     * ones in here were written by the serializer, or they are part of a value that was set via the DOM.
+     *
+     * @param string $content
+     *
+     * @return string
+     */
+    protected function protectSerializedContent(string $content): string
+    {
+        if (\strpos($content, '&') === false && \strpos($content, '%') === false) {
+            return $content;
+        }
+
+        // XML has no elements with raw text, and a "<" is always escaped
+        $isXml = $this instanceof XmlDomParser;
+        $elementsWithText = $isXml ? '(?!)' : \implode('|', self::getElementsWithText());
+        // A "<" in front of an internal tag stays escaped too, because that tag gets removed. It can be
+        // part of the text, if e.g. a "<textarea>" has no end tag.
+        $lessThan = $isXml
+            ? '&lt;'
+            : '&lt;(?!/?' . self::$domHtmlWrapperHelper . '&gt;)(?=[a-z/!?]|(?:<|&lt;)/?simplevoku)';
+
+        $foreignElements = 0;
+        $result = \preg_replace_callback(
+            '~(<!--(?:[^-]++|-(?!->))*+(?:-->|\z)|<!\[CDATA\[(?:[^\]]++|\](?!\]>))*+(?:\]\]>|\z)|<[!?][^>]*+)'
+            . '|(<(' . $elementsWithText . ')\b' . self::TAG_REST_PATTERN . '(?<!/>))((?:[^<]++|<(?!/\3\b))*+)'
+            . '|(<(/?)(?:svg|math)\b' . self::TAG_REST_PATTERN . '|<[a-z_:\x80-\xff]' . self::TAG_REST_PATTERN . ')'
+            . '|' . $lessThan . '|&(?:amp|quot);|%~i',
+            function (array $matches) use ($isXml, &$foreignElements): string {
+                if ($matches[0] === '&amp;') {
+                    return self::$domReplaceHelper['tmp'][0];
+                }
+                if ($matches[0] === '%' || $matches[0] === '&quot;' || ($matches[1] ?? '') !== '') {
+                    return self::maskEntities($matches[0]);
+                }
+                if (isset($matches[5])) {
+                    if (isset($matches[6]) && \substr($matches[5], -2) !== '/>') {
+                        $foreignElements += $matches[6] === '' ? 1 : -1;
+                    }
+
+                    return self::protectSerializedTag($matches[5], $isXml);
+                }
+                if (!isset($matches[2])) {
+                    return self::$domEscapedTextHelper['<'];
+                }
+
+                return self::protectSerializedTag($matches[2], $isXml)
+                    . $this->protectSerializedText($matches[4], $matches[3], $foreignElements > 0);
+            },
+            $content
+        );
+
+        // without the protection nothing can be decoded
+        return $result ?? self::maskEntities($content);
+    }
+
+    /**
+     * Protect the content of an element in which a "<" is only text for a browser.
+     *
+     * @param string $text
+     * @param string $tagName
+     * @param bool   $isInForeignContent <p>In SVG / MathML e.g. a "<title>" can have child elements.</p>
+     *
+     * @return string
+     */
+    private function protectSerializedText(string $text, string $tagName, bool $isInForeignContent): string
+    {
+        if (self::isSerializedAsRawText($tagName)) {
+            return self::maskEntities($text);
+        }
+
+        // for the serializer it is an ordinary element
+        if (
+            \strpos($text, '<') !== false
+            ||
+            (
+                \in_array(\strtolower($tagName), self::ESCAPABLE_RAW_TEXT_ELEMENTS, true)
+                &&
+                ($isInForeignContent || \stripos($text, 'simplevoku') !== false)
+            )
+        ) {
+            return $this->protectSerializedContent($text);
+        }
+
+        // the "<" can be from the source, but not the one of the end tag
+        return \str_ireplace(
+            '</' . $tagName,
+            self::$domEscapedTextHelper['<'] . '/' . $tagName,
+            self::maskEntities(\html_entity_decode($text, \ENT_QUOTES | \ENT_HTML5, 'UTF-8'))
+        );
+    }
+
+    /**
+     * Elements in which a "<" is only text for the parser, so it can be part of the source, e.g.
+     * "<textarea><?= $text ?></textarea>" with libxml2 >= 2.14.
+     *
+     * @return string[]
+     */
+    protected static function getElementsWithText(): array
+    {
+        return \array_merge(
+            self::RAW_TEXT_ELEMENTS,
+            [self::$domHtmlSpecialScriptHelper],
+            \LIBXML_VERSION >= 21400 ? self::ESCAPABLE_RAW_TEXT_ELEMENTS : []
+        );
+    }
+
+    /**
+     * @param string $tag   <p>A serialized start tag.</p>
+     * @param bool   $isXml
+     *
+     * @return string
+     */
+    private static function protectSerializedTag(string $tag, bool $isXml): string
+    {
+        if (\strpos($tag, '&') === false && \strpos($tag, '%') === false) {
+            return $tag;
+        }
+
+        $result = \preg_replace_callback(
+            '~([^\s"\'=<>/]++)=("[^"]*+"|\'[^\']*+\')|&(?:amp|quot);|%~',
+            static function (array $matches) use ($isXml): string {
+                if ($matches[0] === '&amp;') {
+                    return self::$domReplaceHelper['tmp'][0];
+                }
+                if (!isset($matches[2])) {
+                    return self::maskEntities($matches[0]);
+                }
+
+                $value = \str_replace('&amp;', self::$domReplaceHelper['tmp'][0], \substr($matches[2], 1, -1));
+
+                // The HTML serializer percent-encodes these characters in a link. Every other "%" is part
+                // of the value, e.g. "%26" is not the same as "&".
+                $encodedInLink = '';
+                if (!$isXml && \in_array(\strtolower($matches[1]), ['action', 'href', 'name', 'src'], true)) {
+                    $value = \str_replace('%22', '&quot;', $value);
+                    $encodedInLink = '(?![01][0-9a-f]|2[04]|3[ce]|5[b-e]|60|7[b-df]|[89a-f][0-9a-f])';
+                }
+                $value = (string) \preg_replace('~%' . $encodedInLink . '~i', self::$domReplaceHelper['tmp'][3], $value);
+
+                if ($isXml) {
+                    $value = \str_replace('&lt;', self::$domEscapedTextHelper['<'], $value);
+                }
+
+                return $matches[1] . '=' . (
+                    \strpos($value, '&quot;') === false
+                        ? $matches[2][0] . $value . $matches[2][0]
+                        : self::quoteAttributeValue($value)
+                );
+            },
+            $tag
+        );
+
+        return $result ?? self::maskEntities($tag);
+    }
+
+    /**
+     * Keep a text as it is: nothing in it gets decoded, also not after it was written into the DOM.
+     *
+     * @param string $text
+     *
+     * @return string
+     *
+     * @internal
+     */
+    public static function maskEntities(string $text): string
+    {
+        return \str_replace(['&', '%'], [self::$domReplaceHelper['tmp'][0], self::$domReplaceHelper['tmp'][3]], $text);
+    }
+
+    /**
+     * @param string $value <p>A serialized attribute value with "&quot;".</p>
+     *
+     * @return string
+     */
+    protected static function quoteAttributeValue(string $value): string
+    {
+        // same output as older libxml2: single quotes, if the value has none itself
+        if (\strpos($value, "'") === false && \stripos($value, '&#39;') === false) {
+            return "'" . \str_replace('&quot;', '"', $value) . "'";
+        }
+
+        // both quote types: keep "&quot;" (restored by "putReplacedBackToPreserveHtmlEntities()")
+        return '"' . \str_replace('&quot;', self::$domReplaceHelper['tmp'][0] . 'quot;', $value) . '"';
+    }
+
+    /**
+     * Older libxml2 versions only know "<script>" and "<style>" as raw text and escape the
+     * content of the others, e.g. "<iframe>".
+     *
+     * @param string $tagName
+     *
+     * @return bool
+     */
+    protected static function isSerializedAsRawText(string $tagName): bool
+    {
+        static $cache = [];
+
+        $tagName = \strtolower($tagName);
+        if (!isset($cache[$tagName])) {
+            $document = new \DOMDocument();
+            $element = $document->createElement($tagName);
+            $element->appendChild($document->createTextNode('<'));
+            $document->appendChild($element);
+
+            $cache[$tagName] = \strpos((string) $document->saveHTML($element), '&lt;') === false;
+        }
+
+        return $cache[$tagName];
+    }
+
+    /**
+     * Finalize text that was read from the DOM, for the "text()" methods.
+     *
+     * @param string $text
+     * @param bool   $multiDecodeNewHtmlEntity
+     *
+     * @return string
+     *
+     * @internal
+     */
+    public function fixTextOutput(string $text, bool $multiDecodeNewHtmlEntity = false): string
+    {
+        $text = self::restoreEscapedText($text);
+        if ($multiDecodeNewHtmlEntity) {
+            $text = self::decodeText($text, true);
+        }
+
+        // it was not serialized, so there is nothing to decode
+        return $this->fixHtmlOutput(self::maskEntities($text));
     }
 
     /**
@@ -657,7 +921,7 @@ abstract class AbstractDomParser implements DomParserInterface
      */
     public function text(bool $multiDecodeNewHtmlEntity = false): string
     {
-        return $this->fixHtmlOutput(self::restoreEscapedText($this->document->textContent), $multiDecodeNewHtmlEntity);
+        return $this->fixTextOutput($this->document->textContent, $multiDecodeNewHtmlEntity);
     }
 
     /**
@@ -913,34 +1177,6 @@ abstract class AbstractDomParser implements DomParserInterface
         }
 
         return \str_replace(self::$domReplaceHelper['orig'], self::$domReplaceHelper['tmp'], $html);
-    }
-
-    /**
-     * Like "replaceToPreserveHtmlEntities()", but for a text that is written into the DOM: it is not
-     * HTML, so a "<" has to be escaped in the output.
-     *
-     * The entities stay as they are, because "text()" also returns the entities of the input.
-     *
-     * @param string        $text
-     * @param \DOMNode|null $node <p>The node with the text, or the parent of a new text node.</p>
-     *
-     * @return string
-     *
-     * @internal
-     */
-    public static function replaceToPreserveText(string $text, ?\DOMNode $node): string
-    {
-        // A "<" is no markup in an attribute value, and the other nodes have no entities.
-        $isLessThanAllowed = $node !== null && \in_array(
-            $node->nodeType,
-            [\XML_ATTRIBUTE_NODE, \XML_CDATA_SECTION_NODE, \XML_PI_NODE, \XML_COMMENT_NODE],
-            true
-        );
-        if (!$isLessThanAllowed) {
-            $text = \str_replace('<', self::$domEscapedTextHelper['<'], $text);
-        }
-
-        return self::replaceToPreserveHtmlEntities($text);
     }
 
     /**

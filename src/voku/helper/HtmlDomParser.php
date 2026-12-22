@@ -49,16 +49,6 @@ class HtmlDomParser extends AbstractDomParser
     private const ELEMENTS_WITHOUT_MARKUP = 'script|style|textarea|title|xmp|iframe|noembed|noframes';
 
     /**
-     * HTML elements whose content is raw text, so it has no entities.
-     */
-    protected const RAW_TEXT_ELEMENTS = ['script', 'style', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'];
-
-    /**
-     * Regular expression for the rest of a tag, aware of quoted attribute values.
-     */
-    protected const TAG_REST_PATTERN = '(?:"[^"]*"|\'[^\']*\'|[^\'">]++)*+>';
-
-    /**
      * @var callable|null
      *
      * @phpstan-var null|callable(string $cssSelectorString, string $xPathString, \DOMXPath, \voku\helper\HtmlDomParser): string
@@ -779,40 +769,16 @@ class HtmlDomParser extends AbstractDomParser
     }
 
     /**
-     * Older libxml2 versions only know "<script>" and "<style>" as raw text and escape the
-     * content of the others, e.g. "<iframe>".
-     *
-     * @param string $tagName
-     *
-     * @return bool
-     */
-    private static function isSerializedAsRawText(string $tagName): bool
-    {
-        static $cache = [];
-
-        $tagName = \strtolower($tagName);
-        if (!isset($cache[$tagName])) {
-            $document = new \DOMDocument();
-            $element = $document->createElement($tagName);
-            $element->appendChild($document->createTextNode('<'));
-            $document->appendChild($element);
-
-            $cache[$tagName] = \strpos((string) $document->saveHTML($element), '&lt;') === false;
-        }
-
-        return $cache[$tagName];
-    }
-
-    /**
      * In SVG / MathML e.g. a "<style>" is an ordinary element, so there it can have child elements.
      *
      * @param \DOMElement $element
+     * @param string[]    $tagNames
      *
      * @return bool
      */
-    private static function hasOnlyRawText(\DOMElement $element): bool
+    private static function hasOnlyText(\DOMElement $element, array $tagNames): bool
     {
-        if (!\in_array(\strtolower($element->tagName), self::RAW_TEXT_ELEMENTS, true)) {
+        if (!\in_array(\strtolower($element->tagName), $tagNames, true)) {
             return false;
         }
 
@@ -826,22 +792,7 @@ class HtmlDomParser extends AbstractDomParser
     }
 
     /**
-     * Finalize text that was read from the DOM, for the "text()" methods.
-     *
-     * @param string $text
-     * @param bool   $multiDecodeNewHtmlEntity
-     *
-     * @return string
-     *
-     * @internal
-     */
-    public function fixTextOutput(string $text, bool $multiDecodeNewHtmlEntity = false): string
-    {
-        return $this->fixRawTextOutput(self::restoreEscapedText($text), $multiDecodeNewHtmlEntity);
-    }
-
-    /**
-     * Protect a text that is about to be written into a node, see "replaceToPreserveText()".
+     * Protect a text that is about to be written into a node, so that it is the same text in the output.
      *
      * @param string        $text
      * @param \DOMNode|null $node <p>The node with the text, or the parent of a new text node.</p>
@@ -857,37 +808,29 @@ class HtmlDomParser extends AbstractDomParser
             return $text;
         }
 
+        // the "<" of the source is not escaped in the output of these elements, see "getElementsWithText()"
         $element = $node instanceof \DOMText ? $node->parentNode : $node;
         if (
             $element instanceof \DOMElement
             &&
-            \in_array(
-                \strtolower($element->tagName),
-                \array_merge(self::RAW_TEXT_ELEMENTS, [self::$domHtmlSpecialScriptHelper]),
-                true
-            )
+            \in_array(\strtolower($element->tagName), self::ESCAPABLE_RAW_TEXT_ELEMENTS, true)
         ) {
-            return self::replaceToPreserveHtmlEntities($text);
+            $text = \str_replace('<', self::$domEscapedTextHelper['<'], $text);
         }
 
-        return self::replaceToPreserveText($text, $node);
+        return self::maskEntities($text);
     }
 
     /**
-     * Like "fixTextOutput()", but for text that is still part of the HTML output.
-     *
-     * @param string $text
-     * @param bool   $multiDecodeNewHtmlEntity
-     *
-     * @return string
+     * {@inheritdoc}
      */
-    private function fixRawTextOutput(string $text, bool $multiDecodeNewHtmlEntity): string
+    public function fixTextOutput(string $text, bool $multiDecodeNewHtmlEntity = false): string
     {
         if ($this->entitiesResolvedByParser && !$multiDecodeNewHtmlEntity) {
-            return self::putReplacedBackToPreserveHtmlEntities(\trim($text));
+            return self::putReplacedBackToPreserveHtmlEntities(\trim(self::restoreEscapedText($text)));
         }
 
-        return $this->fixHtmlOutput($text, $multiDecodeNewHtmlEntity);
+        return parent::fixTextOutput($text, $multiDecodeNewHtmlEntity);
     }
 
     /**
@@ -896,7 +839,7 @@ class HtmlDomParser extends AbstractDomParser
     protected function decodeHtmlEntity(string $content, bool $multiDecodeNewHtmlEntity): string
     {
         if ($this->entitiesResolvedByParser && !$multiDecodeNewHtmlEntity) {
-            return self::decodeHtml5Entities($content);
+            return self::decodeHtml5Entities(self::protectQuotInAttributeValues($content));
         }
 
         return parent::decodeHtmlEntity($content, $multiDecodeNewHtmlEntity);
@@ -1269,6 +1212,9 @@ class HtmlDomParser extends AbstractDomParser
         bool $multiDecodeNewHtmlEntity = false,
         bool $putBrokenReplacedBack = true
     ): string {
+        // before the internal tags are removed
+        $content = $this->decodeEscapedRawText($content, false);
+
         // INFO: DOMDocument will encapsulate plaintext into a e.g. paragraph tag (<p>),
         //          so we try to remove it here again ...
 
@@ -1337,15 +1283,13 @@ class HtmlDomParser extends AbstractDomParser
             )
         );
 
-        $content = self::protectQuotInAttributeValues($content);
-
         $content = $this->decodeHtmlEntity($content, $multiDecodeNewHtmlEntity);
 
         return self::putReplacedBackToPreserveHtmlEntities($content, $putBrokenReplacedBack);
     }
 
     /**
-     * Keep attribute values with a literal double quote valid through "decodeHtmlEntity()".
+     * Keep attribute values with a literal double quote valid through "decodeHtml5Entities()".
      *
      * Entities from the input are already masked (see "replaceToPreserveHtmlEntities()"), so a
      * "&quot;" in the serialized HTML was written by libxml for a literal double quote inside a
@@ -1374,15 +1318,7 @@ class HtmlDomParser extends AbstractDomParser
                 return (string) \preg_replace_callback(
                     '/="([^"]*&quot;[^"]*)"/',
                     static function (array $matches): string {
-                        $value = $matches[1];
-
-                        // same output as older libxml2: single quotes, if the value has none itself
-                        if (\strpos($value, "'") === false && \stripos($value, '&#39;') === false) {
-                            return "='" . \str_replace('&quot;', '"', $value) . "'";
-                        }
-
-                        // both quote types: keep "&quot;" (restored by "putReplacedBackToPreserveHtmlEntities()")
-                        return '="' . \str_replace('&quot;', self::$domReplaceHelper['tmp'][0] . 'quot;', $value) . '"';
+                        return '=' . self::quoteAttributeValue($matches[1]);
                     },
                     $tagMatches[0]
                 );
@@ -1391,6 +1327,40 @@ class HtmlDomParser extends AbstractDomParser
         );
 
         return $result === null ? $content : $result;
+    }
+
+    /**
+     * The code of e.g. a "<style>" is escaped in XML, and in HTML if it was set via "innerhtml", because
+     * then it is in an internal element.
+     *
+     * @param string $content
+     * @param bool   $isXml
+     *
+     * @return string
+     */
+    private function decodeEscapedRawText(string $content, bool $isXml): string
+    {
+        if (
+            $this->entitiesResolvedByParser
+            ||
+            \strpos($content, '&') === false
+            ||
+            (!$isXml && \strpos($content, '<simpleHtmlDom') === false)
+        ) {
+            return $content;
+        }
+
+        return \preg_replace_callback(
+            '~(<(' . \implode('|', self::RAW_TEXT_ELEMENTS) . ')\b' . self::TAG_REST_PATTERN . '(?<!/>))((?:[^<]++|<(?!/\2\b))*+)~i',
+            function (array $matches) use ($isXml): string {
+                if (!$isXml && \strpos($matches[3], '<simpleHtmlDom') === false) {
+                    return $matches[0];
+                }
+
+                return $matches[1] . self::maskEntities($this->decodeHtmlEntity($matches[3], false));
+            },
+            $content
+        ) ?? $content;
     }
 
     /**
@@ -1956,16 +1926,14 @@ class HtmlDomParser extends AbstractDomParser
         $text = '';
 
         // The content of a raw text element is not escaped, but its text node alone would be.
-        if (
-            $this->entitiesResolvedByParser
-            &&
-            $this->createdFromNode
-            &&
-            $this->document->documentElement
-            &&
-            self::hasOnlyRawText($this->document->documentElement)
-        ) {
-            return $this->fixRawTextOutput($this->document->documentElement->textContent, $multiDecodeNewHtmlEntity);
+        $element = $this->createdFromNode ? $this->document->documentElement : null;
+        if ($element && $this->entitiesResolvedByParser && self::hasOnlyText($element, self::RAW_TEXT_ELEMENTS)) {
+            return self::putReplacedBackToPreserveHtmlEntities(\trim($element->textContent));
+        }
+        if ($element && !$this->entitiesResolvedByParser && self::hasOnlyText($element, self::getElementsWithText())) {
+            $html = $this->fixHtmlOutput($this->serializeNode($element), $multiDecodeNewHtmlEntity, $putBrokenReplacedBack);
+
+            return \trim((string) \preg_replace('~^<[a-z]+\b' . self::TAG_REST_PATTERN . '|</[a-z]+>$~iD', '', $html));
         }
 
         if ($this->document->documentElement) {
@@ -2099,6 +2067,8 @@ class HtmlDomParser extends AbstractDomParser
         if ($removeXmlHeader) {
             $xml = \ltrim((string) \preg_replace('/<\?xml.*\?>/', '', $xml));
         }
+
+        $xml = $this->decodeEscapedRawText($xml, true);
 
         if ($htmlToXml) {
             $return = $this->fixHtmlOutput($xml, $multiDecodeNewHtmlEntity);

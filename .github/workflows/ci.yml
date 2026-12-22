@@ -89,6 +89,7 @@ jobs:
       - name: Run tests with the optional package "voku/portable-utf8"
         run: |
           composer require voku/portable-utf8 --dev --prefer-dist --no-interaction
+          php vendor/bin/phpunit -c phpunit.xml --no-coverage tests/EscapedOutputTest.php
           php vendor/bin/phpunit -c phpunit.xml --no-coverage tests/SetTextTest.php
           php vendor/bin/phpunit -c phpunit.xml --no-coverage tests/UnicodeEscapeTest.php
 
