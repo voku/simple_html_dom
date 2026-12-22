@@ -2265,6 +2265,9 @@ class HtmlDomParser extends AbstractDomParser
             $html,
             '/<script (?=(?>' . $attributes . ')*?type=["\']?(?:' . $tags . '))(?:' . $attributes . ')*+>/i',
             function (string $startTag, string $content, string $endTag): string {
+                // a copy of a document has the signed content, where the logic is not visible
+                $content = self::restorePlaceholderContent($content);
+
                 // Check for logic in special script tags containing EJS/ERB-style template syntax
                 // (e.g. <% ... %> blocks), because often this looks like non-valid html in the template itself.
                 foreach ($this->templateLogicSyntaxInSpecialScriptTags as $logicSyntaxInSpecialScriptTag) {

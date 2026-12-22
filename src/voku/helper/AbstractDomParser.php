@@ -275,7 +275,7 @@ abstract class AbstractDomParser implements DomParserInterface
      *
      * @return string
      */
-    private static function restorePlaceholderContent(string $html): string
+    protected static function restorePlaceholderContent(string $html): string
     {
         if (self::$placeholderPrefix === '') {
             return $html;

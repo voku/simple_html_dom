@@ -1,5 +1,8 @@
 [PHP Simple HTML Dom - upcoming]
 
+[PHP Simple HTML Dom v5.1.6 - 2026-12-22]
+1: "HtmlDomParser" -> fix data loss: a template script with "<% ... %>" of about 7 MB or more was cut together with everything behind it in a copy of a document (new HtmlDomParser($dom->getDocument())) with some libxml versions, and smaller ones were not found via "script" in the copy
+
 [PHP Simple HTML Dom v5.1.5 - 2026-12-22]
 1: SECURITY: "HtmlDomParser" / "Html5DomParser" -> text of the page can no longer be taken for an internal placeholder: with a script whose code was known (a template script with "<% ... %>", with PHP < 8 every script with "<"), a text like "simplevokubroken123" was replaced by this code and came back as live markup
 2: "HtmlDomParser" -> fix data loss: two scripts whose code has the same checksum are no longer mixed up
