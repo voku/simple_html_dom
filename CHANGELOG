@@ -5,7 +5,7 @@
 4: "HtmlDomParser" / "XmlDomParser" -> fix data loss: "&" in a "nodeValue" removed the text behind it
 5: "val()" of a textarea and (in XML) "nodeValue", "textContent", etc. no longer return internal placeholders ("SHDOM_AMP")
 6: SECURITY: "HtmlDomParser" / "XmlDomParser" -> a double quote in the value of an attribute can no longer end the attribute: with older libxml versions this happened in links ("href", "src", "action" and "name", also for a page with <a href='x"y'>), and in XML in every attribute. The value is now written in single quotes, or with "&quot;" if it has both types of quotes, like it was already the case for the other attributes
-7: SECURITY: "HtmlDomParser" / "XmlDomParser" -> a text or an attribute value that is written directly to the DOM node (e.g. "$element->getNode()->textContent = '<b>x</b>'") is no longer decoded in the output, so it does not become markup, and an encoded value like "%41" or "&lt;" stays as it is; the same for html(true), innerHtml(true) and xml(true), also of "Html5DomParser"
+7: SECURITY: "XmlDomParser" -> a text or an attribute value that is written directly to the DOM node (e.g. "$element->getNode()->textContent = '<b>x</b>'") is no longer decoded in the output. "HtmlDomParser" -> the same for attribute values and for encoded text ("&lt;b>", "%41"); markup in such a text is still markup, because e.g. "voku/html-min" uses this. The same for html(true), innerHtml(true) and xml(true), also of "Html5DomParser"
 8: CI: run the tests for these escapes, texts and values also with "voku/portable-utf8"
 
 [PHP Simple HTML Dom v5.1.7 - 2026-12-22]

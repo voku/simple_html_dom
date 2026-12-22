@@ -475,7 +475,7 @@ abstract class AbstractDomParser implements DomParserInterface
      *
      * @return string
      */
-    private static function decodeText(string $content, bool $multiDecodeNewHtmlEntity): string
+    protected static function decodeText(string $content, bool $multiDecodeNewHtmlEntity): string
     {
         do {
             $content_compare = $content;
@@ -508,10 +508,11 @@ abstract class AbstractDomParser implements DomParserInterface
      * ones in here were written by the serializer, or they are part of a value that was set via the DOM.
      *
      * @param string $content
+     * @param bool   $isMarkupAllowed <p>Decode markup that was written directly to a "\DOMNode" as text.</p>
      *
      * @return string
      */
-    protected function protectSerializedContent(string $content): string
+    protected function protectSerializedContent(string $content, bool $isMarkupAllowed = false): string
     {
         if (\strpos($content, '&') === false && \strpos($content, '%') === false) {
             return $content;
@@ -524,7 +525,7 @@ abstract class AbstractDomParser implements DomParserInterface
         // part of the text, if e.g. a "<textarea>" has no end tag.
         $lessThan = $isXml
             ? '&lt;'
-            : '&lt;(?!/?' . self::$domHtmlWrapperHelper . '&gt;)(?=[a-z/!?]|(?:<|&lt;)/?simplevoku)';
+            : '&lt;(?!/?' . self::$domHtmlWrapperHelper . '&gt;)(?=' . ($isMarkupAllowed ? '' : '[a-z/!?]|') . '(?:<|&lt;)/?simplevoku)';
 
         $foreignElements = 0;
         $result = \preg_replace_callback(

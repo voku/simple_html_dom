@@ -110,9 +110,14 @@ final class EscapedOutputTest extends \PHPUnit\Framework\TestCase
     /**
      * @dataProvider parserProvider
      */
-    public function testTextOfDomNodeIsNoMarkup(string $class)
+    public function testEscapedTextOfDomNodeIsNoMarkup(string $class)
     {
-        foreach (['<b>x</b>', 'a <b', '</div>x', '<!--x-->', '&lt;b&gt;x', '%3Cb%3Ex', '%26lt;b%26gt;x'] as $text) {
+        $texts = ['a < b', '&lt;b&gt;x', '&lt;/div&gt;x', '&amp;lt;b&amp;gt;x', '%3Cb%3Ex', '%26lt;b%26gt;x'];
+        if ($class === Html5DomParser::class) {
+            $texts = \array_merge($texts, ['<b>x</b>', 'a <b', '</div>x', '<!--x-->']);
+        }
+
+        foreach ($texts as $text) {
             $dom = new $class('<div><p>z</p></div>');
             $dom->findOne('p')->getNode()->textContent = $text;
 
@@ -130,17 +135,43 @@ final class EscapedOutputTest extends \PHPUnit\Framework\TestCase
         }
     }
 
+    /**
+     * "voku/html-min" writes its placeholders in this way and replaces them in the output.
+     */
+    public function testMarkupThatIsWrittenToTheDomNode()
+    {
+        $dom = new HtmlDomParser('<div><code>x</code></div>');
+        $dom->findOne('code')->getNode()->nodeValue = '<my-placeholder data-id="1"></my-placeholder>';
+
+        $expected = '<code><my-placeholder data-id="1"></my-placeholder></code>';
+        static::assertSame('<div>' . $expected . '</div>', $dom->html());
+        static::assertSame('<div>' . $expected . '</div>', $dom->html(true));
+        static::assertSame($expected, $dom->findOne('div')->innerhtml);
+    }
+
+    public function testCodeOfTemplateScriptKeepsItsWhitespace()
+    {
+        $code = "\n  <p><%= x %></p>\n  ";
+        $html = '<div><script type="text/x-custom-template">' . $code . '</script><script> a(); </script></div>';
+        $dom = new HtmlDomParser($html);
+
+        static::assertSame($code, $dom->find('script', 0)->innerhtml);
+        static::assertSame($code, $dom->find('script', 0)->innerHtml());
+        static::assertSame('a();', $dom->find('script', 1)->innerhtml);
+        static::assertSame($html, $dom->html());
+    }
+
     public function testTextOfNewDomNodes()
     {
         $dom = new HtmlDomParser('<div><p title="z">z</p></div>');
         $node = $dom->findOne('p')->getNode();
-        $node->appendChild($dom->getDocument()->createTextNode('<b>1</b>'));
+        $node->appendChild($dom->getDocument()->createTextNode('&lt;b>1&lt;/b>'));
         $node->appendChild($dom->getDocument()->createElement('i'))->appendChild(
-            $dom->getDocument()->createTextNode('2 < 3 <b>')
+            $dom->getDocument()->createTextNode('2 < 3 %3Cb>')
         );
         $node->attributes->getNamedItem('title')->nodeValue = '<b>';
 
-        static::assertSame('<div><p title="<b>">z&lt;b>1&lt;/b><i>2 < 3 &lt;b></i></p></div>', $dom->html());
+        static::assertSame('<div><p title="<b>">z&lt;b>1&lt;/b><i>2 < 3 %3Cb></i></p></div>', $dom->html());
     }
 
     public function testCodeOfDomNodeIsNotEscaped()
@@ -156,11 +187,11 @@ final class EscapedOutputTest extends \PHPUnit\Framework\TestCase
         }
     }
 
-    public function testEndTagInTextOfDomNode()
+    public function testEndTagInText()
     {
         foreach (['textarea', 'title'] as $tag) {
             $dom = new HtmlDomParser('<div><br><' . $tag . '>z</' . $tag . '></div>');
-            $dom->findOne($tag)->getNode()->textContent = 'a</' . $tag . '><i>b</i>';
+            $dom->findOne($tag)->textContent = 'a</' . $tag . '><i>b</i>';
 
             static::assertStringContainsString('a&lt;/' . $tag . '>', $dom->html());
             static::assertSame(1, \substr_count($dom->html(), '</' . $tag));
@@ -169,7 +200,7 @@ final class EscapedOutputTest extends \PHPUnit\Framework\TestCase
 
         // in SVG a "<title>" can have child elements
         $dom = new HtmlDomParser('<svg><br><title>z</title></svg><p>z</p>');
-        $dom->findOne('title')->getNode()->textContent = '<i>b</i>';
+        $dom->findOne('title')->textContent = '<i>b</i>';
         static::assertStringContainsString('<title>&lt;i>b&lt;/i></title>', $dom->html());
     }
 

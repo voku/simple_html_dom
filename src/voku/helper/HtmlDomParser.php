@@ -808,14 +808,30 @@ class HtmlDomParser extends AbstractDomParser
             return $text;
         }
 
-        // the "<" of the source is not escaped in the output of these elements, see "getElementsWithText()"
-        $element = $node instanceof \DOMText ? $node->parentNode : $node;
-        if (
-            $element instanceof \DOMElement
-            &&
-            \in_array(\strtolower($element->tagName), self::ESCAPABLE_RAW_TEXT_ELEMENTS, true)
-        ) {
-            $text = \str_replace('<', self::$domEscapedTextHelper['<'], $text);
+        // attributes, comments, scripts, etc. have no markup
+        $container = $node instanceof \DOMText && !$node instanceof \DOMCdataSection ? $node->parentNode : $node;
+        $isOrdinaryText = !(
+            $container instanceof \DOMAttr
+            ||
+            $container instanceof \DOMCharacterData
+            ||
+            $container instanceof \DOMProcessingInstruction
+            ||
+            (
+                $container instanceof \DOMElement
+                &&
+                \in_array(
+                    \strtolower($container->tagName),
+                    \array_merge(self::RAW_TEXT_ELEMENTS, [self::$domHtmlSpecialScriptHelper]),
+                    true
+                )
+            )
+        );
+
+        // The output decodes a "<" that was written directly to the "\DOMNode", because this is used to
+        // insert markup, so the one of a text needs a placeholder. A "<" as in "a < b" is never markup.
+        if ($isOrdinaryText) {
+            $text = (string) \preg_replace('~<(?![\s\d=])~', self::$domEscapedTextHelper['<'], $text);
         }
 
         return self::maskEntities($text);
@@ -842,7 +858,10 @@ class HtmlDomParser extends AbstractDomParser
             return self::decodeHtml5Entities(self::protectQuotInAttributeValues($content));
         }
 
-        return parent::decodeHtmlEntity($content, $multiDecodeNewHtmlEntity);
+        return self::decodeText(
+            $this->protectSerializedContent($content, !$this->entitiesResolvedByParser),
+            $multiDecodeNewHtmlEntity
+        );
     }
 
     /**
@@ -1357,7 +1376,7 @@ class HtmlDomParser extends AbstractDomParser
                     return $matches[0];
                 }
 
-                return $matches[1] . self::maskEntities($this->decodeHtmlEntity($matches[3], false));
+                return $matches[1] . self::maskEntities(self::decodeText($this->protectSerializedContent($matches[3]), false));
             },
             $content
         ) ?? $content;
@@ -1931,9 +1950,17 @@ class HtmlDomParser extends AbstractDomParser
             return self::putReplacedBackToPreserveHtmlEntities(\trim($element->textContent));
         }
         if ($element && !$this->entitiesResolvedByParser && self::hasOnlyText($element, self::getElementsWithText())) {
-            $html = $this->fixHtmlOutput($this->serializeNode($element), $multiDecodeNewHtmlEntity, $putBrokenReplacedBack);
+            $text = self::isSerializedAsRawText($element->tagName)
+                ? $element->textContent
+                : $this->serializeChildNodes($element);
+            // the placeholder of a template script is not replaced yet, so its whitespace is not removed
+            $html = $this->fixHtmlOutput(
+                '<' . $element->tagName . '>' . \trim($text) . '</' . $element->tagName . '>',
+                $multiDecodeNewHtmlEntity,
+                $putBrokenReplacedBack
+            );
 
-            return \trim((string) \preg_replace('~^<[a-z]+\b' . self::TAG_REST_PATTERN . '|</[a-z]+>$~iD', '', $html));
+            return (string) \preg_replace('~^<[a-z]+>|</[a-z]+>$~iD', '', $html);
         }
 
         if ($this->document->documentElement) {

@@ -274,13 +274,13 @@ final class SetTextTest extends \PHPUnit\Framework\TestCase
      */
     public function testTheTextCanBeFound(string $property)
     {
-        foreach ([HtmlDomParser::class, XmlDomParser::class] as $class) {
+        foreach ([HtmlDomParser::class => 'a < b', XmlDomParser::class => 'a < b <c>'] as $class => $value) {
             $dom = new $class('<div><p>x</p></div>');
-            $dom->findOne('p')->{$property} = 'a < b <c>';
-            $text = $dom->findOne('//text()[. = "a < b <c>"]');
+            $dom->findOne('p')->{$property} = $value;
+            $text = $dom->findOne('//text()[. = "' . $value . '"]');
 
-            static::assertSame('a < b <c>', $text->nodeValue);
-            static::assertSame(9, $text->length);
+            static::assertSame($value, $text->nodeValue);
+            static::assertSame(\strlen($value), $text->length);
         }
 
         $dom = new HtmlDomParser('<div title="x">x</div>');
