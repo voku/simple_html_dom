@@ -1370,7 +1370,8 @@ class HtmlDomParser extends AbstractDomParser
         }
 
         return \preg_replace_callback(
-            '~(<(' . \implode('|', self::RAW_TEXT_ELEMENTS) . ')\b' . self::TAG_REST_PATTERN . '(?<!/>))((?:[^<]++|<(?!/\2\b))*+)~i',
+            '~(<(' . \implode('|', self::RAW_TEXT_ELEMENTS) . ')' . self::TAG_NAME_END_PATTERN . self::TAG_REST_PATTERN . '(?<!/>))'
+            . '((?:[^<]++|<(?!/\2' . self::TAG_NAME_END_PATTERN . '))*+)~i',
             function (array $matches) use ($isXml): string {
                 if (!$isXml && \strpos($matches[3], '<simpleHtmlDom') === false) {
                     return $matches[0];

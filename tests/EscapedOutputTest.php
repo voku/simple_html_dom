@@ -147,6 +147,46 @@ final class EscapedOutputTest extends \PHPUnit\Framework\TestCase
         static::assertSame('<div>' . $expected . '</div>', $dom->html());
         static::assertSame('<div>' . $expected . '</div>', $dom->html(true));
         static::assertSame($expected, $dom->findOne('div')->innerhtml);
+
+        $dom = new HtmlDomParser('<div><script type="text/html"><code>x</code></script></div>');
+        $dom->findOne('code')->getNode()->nodeValue = '<my-placeholder data-id="1"></my-placeholder>';
+        static::assertSame('<div><script type="text/html">' . $expected . '</script></div>', $dom->html());
+    }
+
+    public function testNonAsciiCharactersOfTheSourceAreNotEncoded()
+    {
+        $contents = [
+            '<!-- ä € 😀 -->',
+            '<script>a("ä € 😀 &auml; &lt; %C3%A4");</script>',
+            '<style>a:after { content: "ä € 😀"; }</style>',
+            '<script type="text/html"><p title="ä">€ <%= "😀" %></p></script>',
+            '<iframe>ä € 😀</iframe>',
+            '<p title="ä € 😀"><a href="/ä?€=😀">ä € 😀 &auml;</a></p>',
+            '<svg><title>ä <b>€</b> 😀</title></svg>',
+        ];
+        foreach ($contents as $content) {
+            $html = "<!DOCTYPE html>\n" . '<html><head><title>ä</title></head><body>' . $content . '</body></html>';
+            foreach ([$html, '<div>' . $content . '</div>'] as $source) {
+                $dom = new HtmlDomParser($source);
+                static::assertSame($source, $dom->html());
+                static::assertSame($source, $dom->html(true));
+            }
+
+            // an end tag at the start
+            static::assertSame($content, (new HtmlDomParser('</b>' . $content))->html());
+        }
+    }
+
+    public function testCustomElementIsNoRawTextElement()
+    {
+        foreach (['script-x', 'style-guide', 'iframe-x', 'title-bar', 'math-field'] as $tag) {
+            $html = '<div><' . $tag . '><a href="/ä b?a=1&amp;b=2" title=\'"q"\'>x &lt; y</a></' . $tag . '></div>';
+            static::assertSame($html, (new HtmlDomParser($html))->html());
+
+            $dom = new HtmlDomParser('<div><' . $tag . '>x</' . $tag . '></div>');
+            $dom->findOne($tag)->textContent = '<b>';
+            static::assertSame('<div><' . $tag . '>&lt;b></' . $tag . '></div>', $dom->html());
+        }
     }
 
     public function testCodeOfTemplateScriptKeepsItsWhitespace()

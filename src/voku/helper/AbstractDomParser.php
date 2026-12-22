@@ -17,6 +17,11 @@ abstract class AbstractDomParser implements DomParserInterface
     protected const ESCAPABLE_RAW_TEXT_ELEMENTS = ['textarea', 'title'];
 
     /**
+     * Regular expression for the end of a tag name: "<style-guide>" is not a "<style>".
+     */
+    protected const TAG_NAME_END_PATTERN = '(?=[\s/>])';
+
+    /**
      * Regular expression for the rest of a tag, aware of quoted attribute values.
      */
     protected const TAG_REST_PATTERN = '(?:"[^"]*"|\'[^\']*\'|[^\'">]++)*+>';
@@ -531,15 +536,20 @@ abstract class AbstractDomParser implements DomParserInterface
         $foreignElements = 0;
         $result = \preg_replace_callback(
             '~(<!--(?:[^-]++|-(?!->))*+(?:-->|\z)|<!\[CDATA\[(?:[^\]]++|\](?!\]>))*+(?:\]\]>|\z)|<[!?][^>]*+)'
-            . '|(<(' . $elementsWithText . ')\b' . self::TAG_REST_PATTERN . '(?<!/>))((?:[^<]++|<(?!/\3\b))*+)'
-            . '|(<(/?)(?:svg|math)\b' . self::TAG_REST_PATTERN . '|<[a-z_:\x80-\xff]' . self::TAG_REST_PATTERN . ')'
+            . '|(<(' . $elementsWithText . ')' . self::TAG_NAME_END_PATTERN . self::TAG_REST_PATTERN . '(?<!/>))'
+            . '((?:[^<]++|<(?!/\3' . self::TAG_NAME_END_PATTERN . '))*+)'
+            . '|(<(/?)(?:svg|math)' . self::TAG_NAME_END_PATTERN . self::TAG_REST_PATTERN
+            . '|<[a-z_:\x80-\xff]' . self::TAG_REST_PATTERN . ')'
             . '|' . $lessThan . '|&(?:amp|quot);|%~i',
-            function (array $matches) use ($isXml, &$foreignElements): string {
+            function (array $matches) use ($isXml, $isMarkupAllowed, &$foreignElements): string {
                 if ($matches[0] === '&amp;') {
                     return self::$domReplaceHelper['tmp'][0];
                 }
-                if ($matches[0] === '%' || $matches[0] === '&quot;' || ($matches[1] ?? '') !== '') {
+                if ($matches[0] === '%' || $matches[0] === '&quot;') {
                     return self::maskEntities($matches[0]);
+                }
+                if (($matches[1] ?? '') !== '') {
+                    return self::protectSerializedRawText($matches[0]);
                 }
                 if (isset($matches[5])) {
                     if (isset($matches[6]) && \substr($matches[5], -2) !== '/>') {
@@ -553,7 +563,7 @@ abstract class AbstractDomParser implements DomParserInterface
                 }
 
                 return self::protectSerializedTag($matches[2], $isXml)
-                    . $this->protectSerializedText($matches[4], $matches[3], $foreignElements > 0);
+                    . $this->protectSerializedText($matches[4], $matches[3], $foreignElements > 0, $isMarkupAllowed);
             },
             $content
         );
@@ -568,24 +578,29 @@ abstract class AbstractDomParser implements DomParserInterface
      * @param string $text
      * @param string $tagName
      * @param bool   $isInForeignContent <p>In SVG / MathML e.g. a "<title>" can have child elements.</p>
+     * @param bool   $isMarkupAllowed
      *
      * @return string
      */
-    private function protectSerializedText(string $text, string $tagName, bool $isInForeignContent): string
-    {
+    private function protectSerializedText(
+        string $text,
+        string $tagName,
+        bool $isInForeignContent,
+        bool $isMarkupAllowed
+    ): string {
         if (self::isSerializedAsRawText($tagName)) {
-            return self::maskEntities($text);
+            return self::protectSerializedRawText($text);
         }
 
         // for the serializer it is an ordinary element
+        if (\strpos($text, '<') !== false) {
+            return $this->protectSerializedContent($text, $isMarkupAllowed);
+        }
+
         if (
-            \strpos($text, '<') !== false
-            ||
-            (
-                \in_array(\strtolower($tagName), self::ESCAPABLE_RAW_TEXT_ELEMENTS, true)
-                &&
-                ($isInForeignContent || \stripos($text, 'simplevoku') !== false)
-            )
+            \in_array(\strtolower($tagName), self::ESCAPABLE_RAW_TEXT_ELEMENTS, true)
+            &&
+            (($isInForeignContent && !$isMarkupAllowed) || \stripos($text, 'simplevoku') !== false)
         ) {
             return $this->protectSerializedContent($text);
         }
@@ -596,6 +611,30 @@ abstract class AbstractDomParser implements DomParserInterface
             self::$domEscapedTextHelper['<'] . '/' . $tagName,
             self::maskEntities(\html_entity_decode($text, \ENT_QUOTES | \ENT_HTML5, 'UTF-8'))
         );
+    }
+
+    /**
+     * Protect a content that has no entities, e.g. a script or a comment.
+     *
+     * Older libxml2 versions nevertheless write the non-ASCII characters of a whole document as entities.
+     *
+     * @param string $text
+     *
+     * @return string
+     */
+    private static function protectSerializedRawText(string $text): string
+    {
+        $result = \preg_replace_callback(
+            '~&(?:[a-z][a-z0-9]*|#[0-9]+);~i',
+            static function (array $matches): string {
+                $character = \html_entity_decode($matches[0], \ENT_QUOTES | \ENT_HTML5, 'UTF-8');
+
+                return \preg_match('~[\x00-\x7F]~', $character) ? $matches[0] : $character;
+            },
+            $text
+        );
+
+        return self::maskEntities($result ?? $text);
     }
 
     /**
