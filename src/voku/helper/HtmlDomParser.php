@@ -1960,7 +1960,7 @@ class HtmlDomParser extends AbstractDomParser
                 $putBrokenReplacedBack
             );
 
-            return (string) \preg_replace('~^<[a-z]+>|</[a-z]+>$~iD', '', $html);
+            return (string) \preg_replace('~(?:^<[a-z]+>)|(?:</[a-z]+>$)~iD', '', $html);
         }
 
         if ($this->document->documentElement) {

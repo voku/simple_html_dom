@@ -523,9 +523,10 @@ abstract class AbstractDomParser implements DomParserInterface
         $elementsWithText = $isXml ? '(?!)' : \implode('|', self::getElementsWithText());
         // A "<" in front of an internal tag stays escaped too, because that tag gets removed. It can be
         // part of the text, if e.g. a "<textarea>" has no end tag.
+        $startOfMarkup = $isMarkupAllowed ? '' : '[a-z/!?]|';
         $lessThan = $isXml
             ? '&lt;'
-            : '&lt;(?!/?' . self::$domHtmlWrapperHelper . '&gt;)(?=' . ($isMarkupAllowed ? '' : '[a-z/!?]|') . '(?:<|&lt;)/?simplevoku)';
+            : '&lt;(?!/?' . self::$domHtmlWrapperHelper . '&gt;)(?=' . $startOfMarkup . '(?:<|&lt;)/?simplevoku)';
 
         $foreignElements = 0;
         $result = \preg_replace_callback(
