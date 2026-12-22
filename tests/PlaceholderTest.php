@@ -199,7 +199,8 @@ final class PlaceholderTest extends \PHPUnit\Framework\TestCase
         $dom = new HtmlDomParser($html);
         $copy = new HtmlDomParser($dom->getDocument());
 
-        static::assertSame(\sha1($html), \sha1(\trim($copy->html())));
+        // not "assertSame()", because the diff of long strings needs too much memory
+        static::assertTrue(\trim($copy->html()) === $html);
     }
 
     /**
