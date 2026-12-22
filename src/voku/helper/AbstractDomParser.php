@@ -7,6 +7,16 @@ namespace voku\helper;
 abstract class AbstractDomParser implements DomParserInterface
 {
     /**
+     * libxml cuts a text of 10 MB, together with everything behind it.
+     */
+    private const MAX_TEXT_LENGTH_FOR_LIBXML = 9000000;
+
+    /**
+     * Regular expression (delimiter "/") for a quoted attribute value, in which ">" is not the end of the tag.
+     */
+    protected const QUOTED_ATTRIBUTE_VALUE_PATTERN = '=\s*+(?:"[^"]*+"|\'[^\']*+\')';
+
+    /**
      * @var string
      */
     // Keep this helper tag non-hyphenated: older libxml HTML serializers treat
@@ -105,7 +115,9 @@ abstract class AbstractDomParser implements DomParserInterface
         }
 
         foreach ($this->dynamicDomBrokenReplaceHelperKeys as $token) {
-            foreach (\array_keys(self::$domBrokenReplaceHelper['tmp'] ?? [], $token, true) as $index) {
+            // only one of them, because another document can have the same content
+            $index = \array_search($token, self::$domBrokenReplaceHelper['tmp'] ?? [], true);
+            if ($index !== false) {
                 unset(self::$domBrokenReplaceHelper['tmp'][$index], self::$domBrokenReplaceHelper['orig'][$index]);
             }
         }
@@ -176,6 +188,16 @@ abstract class AbstractDomParser implements DomParserInterface
     public function __clone()
     {
         $this->document = clone $this->document;
+
+        // the clone needs its own entries, because loading another document removes them
+        $tokens = $this->dynamicDomBrokenReplaceHelperKeys;
+        $this->dynamicDomBrokenReplaceHelperKeys = [];
+        foreach ($tokens as $token) {
+            $index = \array_search($token, self::$domBrokenReplaceHelper['tmp'] ?? [], true);
+            if ($index !== false) {
+                $this->registerDynamicDomBrokenReplaceHelper(self::$domBrokenReplaceHelper['orig'][$index], $token);
+            }
+        }
     }
 
     /**
@@ -498,67 +520,97 @@ abstract class AbstractDomParser implements DomParserInterface
         // Normalize self-closing <script ... /> to <script ...></script> so
         // that the regex below does not treat the self-closing form as an
         // opening tag whose "content" extends to the next </script>.
-        $html = (string) \preg_replace('/<script([^>]*)\/>/', '<script$1></script>', $html);
+        $html = \preg_replace(
+            '/<script(?=[\s\/])((?:' . self::QUOTED_ATTRIBUTE_VALUE_PATTERN . '|[^>\/=]++|=|\/(?!>))*+)\/>/',
+            '<script$1></script>',
+            $html
+        ) ?? $html;
 
-        // regEx for e.g.: [<script id="elements-image-2">...<script>]
-        /** @noinspection HtmlDeprecatedTag */
-        $regExSpecialScript = '/<script(?<attr>[^>]*?)>(?<content>.*)<\/script>/isU';
+        // regEx for e.g.: [<script id="elements-image-2">]
+        $regExStartTag = '/<script(?=[\s\/>])(?:' . self::QUOTED_ATTRIBUTE_VALUE_PATTERN . '|[^>=]++|=)*+>/i';
 
-        if (\PHP_VERSION_ID < 80000) {
-            // On PHP < 8.0, older libxml's HTML parser can mishandle <\/ inside
-            // <script> content, causing content after the sequence to leak outside
-            // the element. Use a placeholder to protect any script content that
-            // contains literal < characters so that loadHTML() receives safe input.
-            $htmlTmp = \preg_replace_callback(
-                $regExSpecialScript,
-                function ($scripts) {
-                    if (empty($scripts['content'])) {
-                        return $scripts[0];
-                    }
-
-                    // Revert any existing <\/ escaping to check for bare < chars.
-                    $contentReverted = \str_replace('<\/', '</', $scripts['content']);
-
-                    if (\strpos($contentReverted, '<') === false) {
-                        return $scripts[0];
-                    }
-
-                    // Apply the same </ → <\/ escaping that PHP 8+ applies so that
-                    // when the placeholder is restored the output matches PHP 8+
-                    // behaviour.  Any <\/ already present is left untouched because
-                    // str_replace('</', ...) only matches the two-char sequence
-                    // '<' + '/' and '<\/' has '\' in between.
-                    $storedContent = \str_replace('</', '<\/', $scripts['content']);
-                    $matchesHash = self::$domHtmlBrokenHtmlHelper . \crc32($storedContent);
-                    $this->registerDynamicDomBrokenReplaceHelper($storedContent, $matchesHash);
-
-                    return '<script' . $scripts['attr'] . '>' . $matchesHash . '</script>';
-                },
-                $html
-            );
-
-            if ($htmlTmp !== null) {
-                $html = $htmlTmp;
-            }
-
-            return;
-        }
-
-        $htmlTmp = \preg_replace_callback(
-            $regExSpecialScript,
-            static function ($scripts) {
-                if (empty($scripts['content'])) {
-                    return $scripts[0];
+        $html = self::replaceScripts(
+            $html,
+            $regExStartTag,
+            function (string $startTag, string $content, string $endTag): string {
+                $isTooLong = self::isTooLongForLibxml($content);
+                if ($isTooLong === false && \strpos($content, '<') === false) {
+                    return $startTag . $content . $endTag;
                 }
 
-                return '<script' . $scripts['attr'] . '>' . \str_replace('</', '<\/', $scripts['content']) . '</script>';
-            },
-            $html
-        );
+                // Any <\/ already present is left untouched because str_replace('</', ...) only
+                // matches the two-char sequence '<' + '/' and '<\/' has '\' in between.
+                $escapedContent = \str_replace('</', '<\/', $content);
 
-        if ($htmlTmp !== null) {
-            $html = $htmlTmp;
+                // On PHP < 8.0, older libxml's HTML parser can mishandle <\/ inside
+                // <script> content, causing content after the sequence to leak outside
+                // the element. Use a placeholder to protect the content, so that loadHTML()
+                // receives safe input.
+                if (\PHP_VERSION_ID < 80000 || $isTooLong) {
+                    $matchesHash = self::$domHtmlBrokenHtmlHelper . \crc32($escapedContent);
+                    $this->registerDynamicDomBrokenReplaceHelper($escapedContent, $matchesHash);
+                    $escapedContent = $matchesHash;
+                }
+
+                return $startTag . $escapedContent . '</script>';
+            }
+        );
+    }
+
+    /**
+     * The placeholders for special characters, see "replaceToPreserveHtmlEntities()", make a text longer.
+     *
+     * @param string $script
+     *
+     * @return bool
+     */
+    private static function isTooLongForLibxml(string $script): bool
+    {
+        $length = \strlen($script) + \substr_count($script, '<') * \strlen(self::$domLessThanHelper);
+        foreach ([self::$domLinkReplaceHelper, self::$domReplaceHelper] as $helper) {
+            foreach ($helper['orig'] as $index => $symbol) {
+                $length += \substr_count($script, $symbol) * \strlen($helper['tmp'][$index]);
+            }
         }
+
+        return $length > self::MAX_TEXT_LENGTH_FOR_LIBXML;
+    }
+
+    /**
+     * Replace scripts via callback. The end tag is searched separately, because a regular expression
+     * for the whole script would hit "pcre.backtrack_limit" if the script is big enough.
+     *
+     * @param string   $html
+     * @param string   $regExStartTag
+     * @param callable $callback      <p>Gets the start tag, the content and the end tag, returns the new html.</p>
+     *
+     * @phpstan-param callable(string, string, string): string $callback
+     *
+     * @return string
+     */
+    protected static function replaceScripts(string $html, string $regExStartTag, callable $callback): string
+    {
+        $result = '';
+        $position = 0;
+
+        while (\preg_match($regExStartTag, $html, $startTag, \PREG_OFFSET_CAPTURE, $position) === 1) {
+            $contentPosition = $startTag[0][1] + \strlen($startTag[0][0]);
+
+            // without an end tag, there is none for the scripts behind it either
+            if (\preg_match('/<\/script>/i', $html, $endTag, \PREG_OFFSET_CAPTURE, $contentPosition) !== 1) {
+                break;
+            }
+
+            $result .= \substr($html, $position, $startTag[0][1] - $position)
+                       . $callback(
+                           $startTag[0][0],
+                           (string) \substr($html, $contentPosition, $endTag[0][1] - $contentPosition),
+                           $endTag[0][0]
+                       );
+            $position = $endTag[0][1] + \strlen($endTag[0][0]);
+        }
+
+        return $result . \substr($html, $position);
     }
 
     /**

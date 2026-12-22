@@ -3043,4 +3043,72 @@ HTML;
 
         static::assertSame($htmlExpected, $htmlResult);
     }
+
+    public function testScriptWithEndOfTagInAnAttributeValue()
+    {
+        $scripts = [
+            '<script data-x="a > b">if (a < b) {}</script>',
+            '<script data-x="</script>">if (a < b) {}</script>',
+            '<script data-x="a > </b>">b()</script>',
+            '<script data-x="a/>b">if (a < b) {}</script>',
+            '<script data-x="</script>" src="a.js"></script>',
+            '<script type="text/html" data-x="a > b"><b>x</b></script>',
+            '<script data-x="a > b" type="text/html"><b>x</b></script>',
+            '<script type="text/html" data-x="a > b"><% if (a) { %><b>x</b><% } %></script>',
+            '<script type="text/x-custom-template" data-x="</script>"><b>x</b></script>',
+        ];
+        foreach ($scripts as $script) {
+            $html = '<p>start</p>' . $script . '<p>end</p>';
+            $dom = HtmlDomParser::str_get_html($html);
+
+            static::assertSame($html, $dom->html());
+            static::assertSame(['start', 'end'], $dom->find('p')->text(), $script);
+        }
+
+        static::assertSame(
+            '<script data-x="a > b" src="a.js"></script><p>end</p>',
+            HtmlDomParser::str_get_html('<script data-x="a > b" src="a.js" /><p>end</p>')->html()
+        );
+    }
+
+    public function testBigTemplateScript()
+    {
+        // more characters than the default of "pcre.backtrack_limit"
+        $content = \str_repeat('<b>1 &lt; 2</b> ', 80000);
+        foreach (['', '<% if %>'] as $templateLogic) {
+            $html = '<p>start</p><script type="text/html">' . $templateLogic . $content . '</script><p>end</p>';
+
+            // compare the hash, because the output of a failure would be too big
+            static::assertSame(\hash('sha256', $html), \hash('sha256', HtmlDomParser::str_get_html($html)->html()), $templateLogic);
+        }
+
+        // more than the limit of libxml (10 MB), the first one because of the placeholders for "&"
+        foreach ([\str_repeat('if (a < b && c && d) { e("</b>"); } && ', 200000), \str_repeat('a(); ', 2200000)] as $code) {
+            static::assertSame(
+                \hash('sha256', '<script>' . \str_replace('</', '<\/', $code) . '</script><p>end</p>'),
+                \hash('sha256', HtmlDomParser::str_get_html('<script>' . $code . '</script><p>end</p>')->html())
+            );
+        }
+    }
+
+    public function testSameTemplateScriptInTwoDocuments()
+    {
+        $html = '<script type="text/html"><% if (a) { %><b>x</b><% } %></script>';
+        $first = new HtmlDomParser($html);
+        $second = new HtmlDomParser($html);
+
+        $first->loadHtml('<p>other</p>');
+
+        static::assertSame($html, $second->html());
+
+        $clone = clone $second;
+        $second->loadHtml('<p>other</p>');
+
+        static::assertSame($html, $clone->html());
+
+        $cloneOfClone = clone $clone;
+        $cloneOfClone->loadHtml('<p>other</p>');
+
+        static::assertSame($html, $clone->html());
+    }
 }
