@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "869abf01a3c07830f146b7cb6a623d58",
+    "content-hash": "c9e6bab4cc3b115892a5932c1723b2f8",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1195,16 +1195,16 @@
         },
         {
             "name": "voku/agent-loop",
-            "version": "0.22.1",
+            "version": "0.23.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-loop.git",
-                "reference": "8258643127429b79893b7c3653912681bd663c14"
+                "reference": "0eebd6a459bf96c2e6efa435e09164eb749464d7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-loop/zipball/8258643127429b79893b7c3653912681bd663c14",
-                "reference": "8258643127429b79893b7c3653912681bd663c14",
+                "url": "https://api.github.com/repos/voku/agent-loop/zipball/0eebd6a459bf96c2e6efa435e09164eb749464d7",
+                "reference": "0eebd6a459bf96c2e6efa435e09164eb749464d7",
                 "shasum": ""
             },
             "require": {
@@ -1214,7 +1214,7 @@
                 "voku/agent-kanban": "^0.5.8",
                 "voku/agent-learning": "^0.27.1",
                 "voku/agent-map": "^0.26.15",
-                "voku/agent-recall-compiler": "^0.31.2",
+                "voku/agent-recall-compiler": "^0.31.3",
                 "voku/agent-session": "^0.7.5",
                 "voku/agent-skills": "^0.3.3",
                 "voku/portable-utf8": "^6.1 || ^7.0"
@@ -1239,7 +1239,7 @@
             "type": "library",
             "extra": {
                 "branch-alias": {
-                    "dev-main": "0.22.x-dev"
+                    "dev-main": "0.23.x-dev"
                 }
             },
             "autoload": {
@@ -1282,8 +1282,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-22T14:21:57+00:00",
-            "published-time": "2026-12-22T14:36:29+00:00"
+            "time": "2026-12-22T21:01:33+00:00",
+            "published-time": "2026-12-22T21:13:02+00:00"
         },
         {
             "name": "voku/agent-map",
@@ -1365,16 +1365,16 @@
         },
         {
             "name": "voku/agent-recall-compiler",
-            "version": "0.31.2",
+            "version": "0.31.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-recall-compiler.git",
-                "reference": "60b22d25b8e9ac1c4a2d5baf73dd57a7fd94f20a"
+                "reference": "af7d538b45d741ae91d383a97985dbb096367cdd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/60b22d25b8e9ac1c4a2d5baf73dd57a7fd94f20a",
-                "reference": "60b22d25b8e9ac1c4a2d5baf73dd57a7fd94f20a",
+                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/af7d538b45d741ae91d383a97985dbb096367cdd",
+                "reference": "af7d538b45d741ae91d383a97985dbb096367cdd",
                 "shasum": ""
             },
             "require": {
@@ -1431,8 +1431,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-22T08:46:43+00:00",
-            "published-time": "2026-12-22T08:50:48+00:00"
+            "time": "2026-12-22T15:15:06+00:00",
+            "published-time": "2026-12-22T15:19:33+00:00"
         },
         {
             "name": "voku/agent-session",
