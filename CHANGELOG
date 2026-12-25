@@ -1,4 +1,6 @@
 [PHP Simple HTML Dom - upcoming]
+
+[PHP Simple HTML Dom v5.1.10 - 2026-12-25]
 1: "HtmlDomParser" / "Html5DomParser" -> fix data loss: "</p>" was removed everywhere if the HTML starts with text, e.g. "x<p>y</p>z" was written as "x<p>yz", so "z" became a part of the paragraph
 
 [PHP Simple HTML Dom v5.1.9 - 2026-12-22]
