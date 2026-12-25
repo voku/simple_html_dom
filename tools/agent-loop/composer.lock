@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c9e6bab4cc3b115892a5932c1723b2f8",
+    "content-hash": "ca8de8b9ae006defbf187938bffe24d5",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1195,16 +1195,16 @@
         },
         {
             "name": "voku/agent-loop",
-            "version": "0.23.2",
+            "version": "0.24.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-loop.git",
-                "reference": "b4fa9c0eae3cabb9ab1a3530c6ab3ece18ee9b01"
+                "reference": "82c542657be007ee2d7546ff34f372bb6a0a8295"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-loop/zipball/b4fa9c0eae3cabb9ab1a3530c6ab3ece18ee9b01",
-                "reference": "b4fa9c0eae3cabb9ab1a3530c6ab3ece18ee9b01",
+                "url": "https://api.github.com/repos/voku/agent-loop/zipball/82c542657be007ee2d7546ff34f372bb6a0a8295",
+                "reference": "82c542657be007ee2d7546ff34f372bb6a0a8295",
                 "shasum": ""
             },
             "require": {
@@ -1214,7 +1214,7 @@
                 "voku/agent-kanban": "^0.5.8",
                 "voku/agent-learning": "^0.27.1",
                 "voku/agent-map": "^0.26.15",
-                "voku/agent-recall-compiler": "^0.31.3",
+                "voku/agent-recall-compiler": "^0.31.5",
                 "voku/agent-session": "^0.7.7",
                 "voku/agent-skills": "^0.3.3",
                 "voku/portable-utf8": "^6.1 || ^7.0"
@@ -1227,7 +1227,7 @@
                 "phpunit/phpunit": "^12.0.1",
                 "symfony/yaml": "^7.4",
                 "voku/itp-context": "^0.4.0",
-                "voku/phpstan-agent-format": "^0.3.1 || ^0.4.0"
+                "voku/phpstan-agent-format": "^0.3.1 || ^0.4.0 || ^0.6.0 || ^0.7.0 || ^0.8.0"
             },
             "suggest": {
                 "ext-curl": "Reads Jira issues and downloads issue attachments for `agent-loop board card context`.",
@@ -1239,7 +1239,7 @@
             "type": "library",
             "extra": {
                 "branch-alias": {
-                    "dev-main": "0.23.x-dev"
+                    "dev-main": "0.24.x-dev"
                 }
             },
             "autoload": {
@@ -1282,8 +1282,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-23T21:41:54+00:00",
-            "published-time": "2026-12-23T22:01:19+00:00"
+            "time": "2026-12-25T06:14:06+00:00",
+            "published-time": "2026-12-25T06:25:24+00:00"
         },
         {
             "name": "voku/agent-map",
@@ -1365,16 +1365,16 @@
         },
         {
             "name": "voku/agent-recall-compiler",
-            "version": "0.31.3",
+            "version": "0.31.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-recall-compiler.git",
-                "reference": "af7d538b45d741ae91d383a97985dbb096367cdd"
+                "reference": "57a5e58132a81800dc8e928d27f89987b3486be9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/af7d538b45d741ae91d383a97985dbb096367cdd",
-                "reference": "af7d538b45d741ae91d383a97985dbb096367cdd",
+                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/57a5e58132a81800dc8e928d27f89987b3486be9",
+                "reference": "57a5e58132a81800dc8e928d27f89987b3486be9",
                 "shasum": ""
             },
             "require": {
@@ -1385,6 +1385,9 @@
                 "phpstan/phpstan": "^2.1",
                 "phpunit/phpunit": "^11.5 || ^12.0",
                 "voku/agent-learning": "^0.27.0"
+            },
+            "suggest": {
+                "voku/agent-learning": "Adds LearningNotes as task precedents and writes one history record per compilation (^0.27)"
             },
             "bin": [
                 "bin/agent-recall-compiler"
@@ -1431,8 +1434,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-22T15:15:06+00:00",
-            "published-time": "2026-12-22T15:19:33+00:00"
+            "time": "2026-12-25T04:52:47+00:00",
+            "published-time": "2026-12-25T05:07:02+00:00"
         },
         {
             "name": "voku/agent-session",
