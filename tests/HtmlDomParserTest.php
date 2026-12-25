@@ -1979,6 +1979,29 @@ HTML;
         static::assertSame($html, $dom->html());
     }
 
+    public function testParagraphsAfterTextKeepTheirEndTag()
+    {
+        foreach ([
+            'x<p>y</p>z',
+            'x <p>a</p><p class="b">b</p>',
+            'x<div><p>a</p>b</div>',
+            'x <b title="</p>">a</b>',
+        ] as $html) {
+            static::assertSame($html, HtmlDomParser::str_get_html($html)->html());
+            static::assertSame($html, HtmlDomParser::str_get_html($html)->innerHtml());
+        }
+
+        static::assertSame('x<p>a</p><p>b</p>', HtmlDomParser::str_get_html('x<p>a<p>b')->html());
+
+        $dom = HtmlDomParser::str_get_html('x<p>y</p>z');
+        $dom->findOne('p')->outertext = '<p>a</p><p>b</p>';
+        static::assertSame('x<p>a</p><p>b</p>z', $dom->html());
+
+        $dom = HtmlDomParser::str_get_html('<div>a</div>');
+        $dom->findOne('div')->innertext = 'x<p>y</p>z';
+        static::assertSame('<div>x<p>y</p>z</div>', $dom->html());
+    }
+
     public function testUtf8AndBrokenHtmlEncoding()
     {
         $dom = new HtmlDomParser();
@@ -2002,7 +2025,7 @@ HTML;
         $dom = new HtmlDomParser();
         $dom->load('hi</b><p>سلام<div>の家庭に、9 ☆<><');
         static::assertSame(
-            'hi<p>سلام<div>の家庭に、9 ☆<><</div>',
+            'hi<p>سلام</p><div>の家庭に、9 ☆<><</div>',
             $dom->innerHtml
         );
     }

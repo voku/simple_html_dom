@@ -2170,6 +2170,30 @@ HTML;
         static::assertSame($html, $dom->html());
     }
 
+    public function testParagraphsAfterTextKeepTheirEndTag()
+    {
+        foreach ([
+            'x<p>y</p>z',
+            'x <p>a</p><p class="b">b</p>',
+            'x<div><p>a</p>b</div>',
+            // HTML5: a "<" in an attribute value is written as "&lt;"
+            'x <b title="&lt;/p>">a</b>',
+        ] as $html) {
+            static::assertSame($html, Html5DomParser::str_get_html($html)->html());
+            static::assertSame($html, Html5DomParser::str_get_html($html)->innerHtml());
+        }
+
+        static::assertSame('x<p>a</p><p>b</p>', Html5DomParser::str_get_html('x<p>a<p>b')->html());
+
+        $dom = Html5DomParser::str_get_html('x<p>y</p>z');
+        $dom->findOne('p')->outertext = '<p>a</p><p>b</p>';
+        static::assertSame('x<p>a</p><p>b</p>z', $dom->html());
+
+        $dom = Html5DomParser::str_get_html('<div>a</div>');
+        $dom->findOne('div')->innertext = 'x<p>y</p>z';
+        static::assertSame('<div>x<p>y</p>z</div>', $dom->html());
+    }
+
     public function testUtf8AndBrokenHtmlEncoding()
     {
         $dom = new Html5DomParser();
@@ -2193,7 +2217,7 @@ HTML;
         $dom = new Html5DomParser();
         $dom->load('hi</b><p>سلام<div>の家庭に、9 ☆<><');
         static::assertSame(
-            'hi<p>سلام<div>の家庭に、9 ☆<><</div>',
+            'hi<p>سلام</p><div>の家庭に、9 ☆<><</div>',
             $dom->innerHtml
         );
     }
