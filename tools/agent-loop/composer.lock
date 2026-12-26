@@ -1195,16 +1195,16 @@
         },
         {
             "name": "voku/agent-loop",
-            "version": "0.24.2",
+            "version": "0.24.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-loop.git",
-                "reference": "498df900f3797d30ee68fbf02327c2d8c92508e6"
+                "reference": "85a87357ced6139cdfcc2f6b72c625f2d5b5204c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-loop/zipball/498df900f3797d30ee68fbf02327c2d8c92508e6",
-                "reference": "498df900f3797d30ee68fbf02327c2d8c92508e6",
+                "url": "https://api.github.com/repos/voku/agent-loop/zipball/85a87357ced6139cdfcc2f6b72c625f2d5b5204c",
+                "reference": "85a87357ced6139cdfcc2f6b72c625f2d5b5204c",
                 "shasum": ""
             },
             "require": {
@@ -1282,8 +1282,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-25T20:47:03+00:00",
-            "published-time": "2026-12-25T20:54:36+00:00"
+            "time": "2026-12-26T07:38:29+00:00",
+            "published-time": "2026-12-26T07:58:32+00:00"
         },
         {
             "name": "voku/agent-map",
